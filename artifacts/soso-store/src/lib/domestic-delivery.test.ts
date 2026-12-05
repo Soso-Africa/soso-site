@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deliveryFromForm } from "./domestic-delivery";
+import { deliveryAddressFailureMessage, deliveryFromForm } from "./domestic-delivery";
+
+test("a delivery lookup rejection gives actionable guidance without exposing arbitrary upstream errors", () => {
+  const message = deliveryAddressFailureMessage("delivery_address_not_found");
+  assert.match(message!, /delivery address/);
+  assert.match(message!, /city and state/);
+  assert.match(message!, /Payment has not started/);
+  assert.equal(deliveryAddressFailureMessage("DELIVERY_ADDRESS_NOT_FOUND"), message);
+  assert.equal(deliveryAddressFailureMessage("payment_failed"), null);
+  assert.equal(deliveryAddressFailureMessage("private internal error"), null);
+});
 
 test("checkout constructs a Nigeria-only address using contact details and never invents a postal code or shipping price", () => {
   const form = new FormData();

@@ -9,7 +9,7 @@ import { QuoteReview } from "@/components/checkout/QuoteReview";
 import { DomesticDeliveryFields } from "@/components/checkout/DomesticDeliveryFields";
 import { CustomSizingFields } from "@/components/checkout/CustomSizingFields";
 import { customSizingOrderNotes } from "@/lib/custom-sizing";
-import { deliveryFromForm } from "@/lib/domestic-delivery";
+import { deliveryAddressFailureMessage, deliveryFromForm } from "@/lib/domestic-delivery";
 import { useCart } from "@/context/CartContext";
 import { clearCheckoutOperation, commerceGateway, CommerceRemoteError, savePaymentAttempt, type CommerceDiscovery, type CommerceQuote, type PickupLocation } from "@/lib/commerce";
 import { naira } from "@/lib/utils";
@@ -42,6 +42,7 @@ function CheckoutContent() {
   const { items, cartTotal, openDrawer } = useCart();
   const [state, setState] = useState<CheckoutState>("ready");
   const [message, setMessage] = useState("");
+  const [deliveryAddressError, setDeliveryAddressError] = useState<string | null>(null);
   const [discovery, setDiscovery] = useState<CommerceDiscovery | null>(null);
   const [quote, setQuote] = useState<CommerceQuote | null>(null);
   const [provider, setProvider] = useState<CommerceDiscovery["paymentMethods"]["providers"][number]["provider"] | "">("");
@@ -62,6 +63,9 @@ function CheckoutContent() {
     setQuote(null);
     setState((current) => current === "reviewing" ? "ready" : current);
   }, [cartSignature]);
+  useEffect(() => {
+    if (deliveryAddressError) formRef.current?.querySelector<HTMLInputElement>('input[name="address"]')?.focus();
+  }, [deliveryAddressError]);
   const readyProviders = useMemo(
     () => discovery?.paymentMethods.providers.filter((item) => item.eligible && item.chargeCurrencies.includes(currency) && item.settlementCurrencies.includes(currency)) ?? [],
     [currency, discovery],
@@ -135,6 +139,7 @@ function CheckoutContent() {
     }
     setState("processing");
     setMessage("");
+    setDeliveryAddressError(null);
     trackStorefrontEvent("checkout_started", {
       itemIds: items.map((item) => item.commerceVariantId ?? item.commerceProductId ?? item.slug),
       value: cartTotal,
@@ -178,6 +183,17 @@ function CheckoutContent() {
         setState("payment-unavailable");
         setMessage(copy.paymentUnavailableMessage);
     } catch (error) {
+        // A rejected destination is a correctable quote error, not a failed
+        // payment. Keep the bag/contact fields and never substitute a fee.
+        const addressMessage = !quote && fulfillmentType === "delivery" && error instanceof CommerceRemoteError
+          ? deliveryAddressFailureMessage(error.code) : null;
+        if (addressMessage) {
+          setDeliveryAddressError(addressMessage);
+          setState("payment-unavailable");
+          setMessage(addressMessage);
+          trackStorefrontEvent("checkout_field_error", { fieldName: "address" });
+          return;
+        }
         if (error instanceof CommerceRemoteError && (error.status === 410 || error.code === "QUOTE_EXPIRED_REQUOTE_REQUIRED")) {
           clearCheckoutOperation();
           setQuote(null);
@@ -224,7 +240,14 @@ function CheckoutContent() {
               onReadyChange={setAccountReady}
               onIdentityChange={() => { setQuote(null); setState((current) => current === "reviewing" ? "ready" : current); }}
             />
-            <form ref={formRef} className="mt-6 space-y-5" onSubmit={startCheckout} onChange={invalidateQuote}>
+            <form ref={formRef} className="mt-6 space-y-5" onSubmit={startCheckout} onChange={(event) => {
+              invalidateQuote();
+              if (deliveryAddressError && ["address", "addressLine2", "city", "region", "postalCode", "fulfillmentType"].includes(event.target.getAttribute("name") ?? "")) {
+                setDeliveryAddressError(null);
+                setMessage("");
+                setState("ready");
+              }
+            }}>
               {items.some((item) => item.size === "Custom") && <CustomSizingFields />}
               <div className="grid sm:grid-cols-2 gap-5">
                 <label className="text-sm">
@@ -264,7 +287,7 @@ function CheckoutContent() {
                  </label>
                )}
                {fulfillmentType === "delivery" && (
-                 <DomesticDeliveryFields />
+                 <DomesticDeliveryFields error={deliveryAddressError} />
                )}
                {!canPickup && !canDeliver && <p role="alert" className="text-sm text-destructive">Fulfilment is unavailable. Checkout is paused; no payment has been taken.</p>}
               <label className="text-sm block">
@@ -312,9 +335,16 @@ function CheckoutContent() {
                 <div role="alert" className="border border-destructive/20 bg-destructive/10 p-4 text-sm leading-relaxed text-destructive">
                    <p>{message}</p>
                    <div className="mt-4 flex flex-wrap gap-3">
-                     <button type="submit" className="border border-destructive/30 px-3 py-2 text-xs font-semibold uppercase tracking-[.14em] text-destructive hover:bg-destructive hover:text-white">
-                        {copy.retryLabel}
-                     </button>
+                     {deliveryAddressError ? (
+                       <button type="button" onClick={() => formRef.current?.querySelector<HTMLInputElement>('input[name="address"]')?.focus()}
+                         className="border border-destructive/30 px-3 py-2 text-xs font-semibold uppercase tracking-[.14em] text-destructive hover:bg-destructive hover:text-white">
+                         Edit delivery address
+                       </button>
+                     ) : (
+                       <button type="submit" className="border border-destructive/30 px-3 py-2 text-xs font-semibold uppercase tracking-[.14em] text-destructive hover:bg-destructive hover:text-white">
+                          {copy.retryLabel}
+                       </button>
+                     )}
                       <button type="button" onClick={openDrawer} className="px-3 py-2 text-xs font-semibold uppercase tracking-[.14em] text-foreground underline underline-offset-4">
                         {copy.returnToBagLabel.replace(/bag/i, 'Cart')}
                       </button>
