@@ -15,6 +15,14 @@ test("delivery form exposes Nigerian state, city and street fields without offer
   assert.doesNotMatch(html, /United Kingdom|United States/);
 });
 
+test("an unlocated destination is linked accessibly to the street field", () => {
+  const html = renderToStaticMarkup(<DomesticDeliveryFields error="Check the street, city and state." />);
+  assert.match(html, /<input(?=[^>]*name="address")(?=[^>]*aria-invalid="true")(?=[^>]*aria-describedby="[^"]+")[^>]*>/);
+  assert.match(html, /Check the street, city and state/);
+  assert.match(html, /nearby landmark/);
+  assert.doesNotMatch(renderToStaticMarkup(<DomesticDeliveryFields />), /aria-invalid="true"/);
+});
+
 test("delivery review shows the authoritative charge and address without calling it collection", () => {
   const html = renderToStaticMarkup(<QuoteReview formattedTotal="₦258,499.00" currency="NGN" chargeCurrency="NGN"
     expiresAt="2026-10-05T18:00:00Z" shippingCost="₦7,500.00" deliveryAddress="1 Example Road, Ikeja, Lagos, Nigeria" />);
