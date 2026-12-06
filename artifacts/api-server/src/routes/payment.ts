@@ -51,8 +51,10 @@ import {
 } from "../lib/measurements";
 import { readPublishedPlatformContent } from "../lib/platform-content";
 import { commerceActivationEnabled, isNigerianCountry, matchesPlatformPrice } from "../lib/commerce-activation";
+import deliveryDestinationsRouter from "./delivery-destinations";
 
 const router: IRouter = Router();
+router.use("/payment/destinations", deliveryDestinationsRouter);
 const OWNERSHIP_COOKIE = "soso_checkout_owner";
 const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
 const supportedWebhookEvents = new Set([
@@ -706,12 +708,27 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
     if (!attempt) throw new Error("Checkout quote operation was not persisted.");
     const items: JusticeSureLineItem[] = (attempt.items as CheckoutItem[]).map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity }));
     const deliveryQuote = body.fulfillment.type === "delivery"
-      ? await client.createDomesticDeliveryQuote({ items, address: body.fulfillment.address! })
+      ? await client.createDomesticDeliveryQuote({
+          items, address: body.fulfillment.address!,
+          ...(body.fulfillment.destinationVerification ? {
+            destinationCountry: "NG" as const,
+            destinationVerification: body.fulfillment.destinationVerification,
+            destinationPoint: body.fulfillment.destinationPoint,
+            destinationConfirmationToken: body.fulfillment.destinationConfirmationToken,
+          } : {}),
+        })
       : undefined;
     // Use the Nigerian token contract; the structured form remains local
     // validation input, not the international shipping/package contract.
     const fulfillment: JusticeSureFulfillment = deliveryQuote
-      ? { type: "delivery", destinationCountry: "NG", address: body.fulfillment.address, deliveryQuoteToken: deliveryQuote.quoteToken }
+      ? {
+          type: "delivery", destinationCountry: "NG", address: body.fulfillment.address, deliveryQuoteToken: deliveryQuote.quoteToken,
+          ...(body.fulfillment.destinationVerification ? {
+            destinationVerification: body.fulfillment.destinationVerification,
+            destinationPoint: body.fulfillment.destinationPoint,
+            destinationConfirmationToken: body.fulfillment.destinationConfirmationToken,
+          } : {}),
+        }
       : body.fulfillment;
     const quote = await client.createPriceQuote({
       items, fulfillment, provider: body.paymentProvider, paymentMethod: body.paymentMethod,

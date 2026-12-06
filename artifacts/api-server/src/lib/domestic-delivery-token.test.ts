@@ -3,6 +3,52 @@ import assert from "node:assert/strict";
 import { JusticeSureCommerceClient, JusticeSureRequestError } from "./justicesureCommerce";
 import { deliveryQuoteMatches } from "./domestic-fulfillment";
 
+test("confirmed domestic delivery forwards point and authority without weakening verification", async () => {
+  const original = globalThis.fetch;
+  const client = new JusticeSureCommerceClient({
+    baseUrl: "https://commerce.example", apiKey: "jsk_test_fixture_only",
+    webhookSecret: "fixture-only", paymentReturnUrl: "https://soso.example/checkout/return", runtimeReady: true,
+  });
+  const input = { items: [{ productId: "fixture", quantity: 1 }], address: "Near the market, Agbor, Delta, Nigeria",
+    destinationCountry: "NG" as const, destinationVerification: "customer_confirmed_ng" as const,
+    destinationPoint: { lat: 6.25, lng: 6.2 }, destinationConfirmationToken: "synthetic-confirmation-token" };
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), "https://commerce.example/delivery-quotes");
+      assert.deepEqual(JSON.parse(String(init?.body)), input);
+      return Response.json({ data: { quoteToken: "synthetic-signed-delivery-quote", feeKobo: 200000, cartSubtotalKobo: 250000,
+        verification: { mode: "customer_confirmed_ng" } } });
+    };
+    assert.equal((await client.createDomesticDeliveryQuote(input)).feeKobo, 200000);
+    globalThis.fetch = async () => Response.json({ data: { quoteToken: "synthetic-signed-delivery-quote", feeKobo: 200000,
+      cartSubtotalKobo: 250000, verification: { mode: "pricing_only" } } });
+    await assert.rejects(client.createDomesticDeliveryQuote(input), JusticeSureRequestError);
+  } finally { globalThis.fetch = original; }
+});
+
+test("destination operations stay server-to-server and carry only the requested operation payload", async () => {
+  const original = globalThis.fetch;
+  const client = new JusticeSureCommerceClient({
+    baseUrl: "https://commerce.example", apiKey: "jsk_test_fixture_only",
+    webhookSecret: "fixture-only", paymentReturnUrl: "https://soso.example/checkout/return", runtimeReady: true,
+  });
+  try {
+    for (const [operation, input] of [
+      ["search", { query: "Near the market, Agbor, Delta, Nigeria" }],
+      ["resolve", { point: { lat: 6.25, lng: 6.2 } }],
+      ["confirm", { address: "Near the market, Agbor, Delta, Nigeria", city: "Agbor", region: "Delta", lat: 6.25, lng: 6.2, confirmed: true }],
+    ] as const) {
+      globalThis.fetch = async (url, init) => {
+        assert.equal(String(url), `https://commerce.example/destinations/${operation}`);
+        assert.equal(init?.method, "POST");
+        assert.deepEqual(JSON.parse(String(init?.body)), input);
+        return Response.json({ data: { accepted: true } });
+      };
+      assert.deepEqual(await client.destinationRequest(operation, input), { accepted: true });
+    }
+  } finally { globalThis.fetch = original; }
+});
+
 test("domestic delivery uses the provider token and authoritative integer fee, never local shipping arithmetic", async () => {
   const original = globalThis.fetch;
   const client = new JusticeSureCommerceClient({

@@ -1967,6 +1967,101 @@ export interface CommerceLineItemInput {
   customColour?: string;
 }
 
+export interface DeliveryDestinationPoint {
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lng: number;
+}
+
+export interface DeliveryDestinationSearchInput {
+  /**
+     * @minLength 3
+     * @maxLength 255
+     */
+  query: string;
+}
+
+export interface DeliveryDestinationResolveInput {
+  /**
+     * @minLength 20
+     * @maxLength 12000
+     */
+  candidateToken?: string;
+  point?: DeliveryDestinationPoint;
+}
+
+export type DeliveryDestinationCandidatePrecision = typeof DeliveryDestinationCandidatePrecision[keyof typeof DeliveryDestinationCandidatePrecision];
+
+
+export const DeliveryDestinationCandidatePrecision = {
+  address: 'address',
+  approximate: 'approximate',
+} as const;
+
+export interface DeliveryDestinationCandidate {
+  label: string;
+  lat: number;
+  lng: number;
+  city: string;
+  region: string;
+  precision: DeliveryDestinationCandidatePrecision;
+  preserveInput?: boolean;
+  candidateToken: string;
+}
+
+export interface DeliveryDestinationSearchResult {
+  /** @maxItems 5 */
+  candidates: DeliveryDestinationCandidate[];
+  broadened?: boolean;
+  attribution: string;
+}
+
+export interface DeliveryDestinationConfirmationInput {
+  /**
+     * @minLength 5
+     * @maxLength 2000
+     */
+  address: string;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  city: string;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  region: string;
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lng: number;
+  confirmed: true;
+}
+
+export interface DeliveryDestinationConfirmation {
+  /**
+     * @minLength 20
+     * @maxLength 12000
+     */
+  confirmationToken: string;
+  point: DeliveryDestinationPoint;
+  expiresAt: string;
+}
+
 export type CommerceFulfillmentInputType = typeof CommerceFulfillmentInputType[keyof typeof CommerceFulfillmentInputType];
 
 
@@ -1980,6 +2075,13 @@ export type CommerceFulfillmentInputDestinationCountry = typeof CommerceFulfillm
 
 export const CommerceFulfillmentInputDestinationCountry = {
   NG: 'NG',
+} as const;
+
+export type CommerceFulfillmentInputDestinationVerification = typeof CommerceFulfillmentInputDestinationVerification[keyof typeof CommerceFulfillmentInputDestinationVerification];
+
+
+export const CommerceFulfillmentInputDestinationVerification = {
+  customer_confirmed_ng: 'customer_confirmed_ng',
 } as const;
 
 export type CommerceShippingAddressCountry = typeof CommerceShippingAddressCountry[keyof typeof CommerceShippingAddressCountry];
@@ -2040,6 +2142,13 @@ export interface CommerceFulfillmentInput {
      */
   address?: string;
   destinationCountry?: CommerceFulfillmentInputDestinationCountry;
+  destinationVerification?: CommerceFulfillmentInputDestinationVerification;
+  destinationPoint?: DeliveryDestinationPoint;
+  /**
+     * @minLength 20
+     * @maxLength 12000
+     */
+  destinationConfirmationToken?: string;
   shippingAddress?: CommerceShippingAddress;
 }
 

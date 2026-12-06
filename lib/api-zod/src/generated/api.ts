@@ -1448,6 +1448,15 @@ export const initiateCommerceCheckoutBodyFulfillmentLocationIdMax = 64;
 
 export const initiateCommerceCheckoutBodyFulfillmentAddressMax = 1000;
 
+export const initiateCommerceCheckoutBodyFulfillmentDestinationPointLatMin = -90;
+export const initiateCommerceCheckoutBodyFulfillmentDestinationPointLatMax = 90;
+
+export const initiateCommerceCheckoutBodyFulfillmentDestinationPointLngMin = -180;
+export const initiateCommerceCheckoutBodyFulfillmentDestinationPointLngMax = 180;
+
+export const initiateCommerceCheckoutBodyFulfillmentDestinationConfirmationTokenMin = 20;
+export const initiateCommerceCheckoutBodyFulfillmentDestinationConfirmationTokenMax = 12000;
+
 export const initiateCommerceCheckoutBodyFulfillmentShippingAddressRegionMax = 80;
 
 export const initiateCommerceCheckoutBodyFulfillmentShippingAddressCityMax = 120;
@@ -1495,6 +1504,12 @@ export const InitiateCommerceCheckoutBody = zod.object({
   "locationId": zod.string().min(initiateCommerceCheckoutBodyFulfillmentLocationIdMin).max(initiateCommerceCheckoutBodyFulfillmentLocationIdMax).optional(),
   "address": zod.string().min(1).max(initiateCommerceCheckoutBodyFulfillmentAddressMax).optional(),
   "destinationCountry": zod.enum(['NG']).optional(),
+  "destinationVerification": zod.enum(['customer_confirmed_ng']).optional(),
+  "destinationPoint": zod.object({
+  "lat": zod.number().min(initiateCommerceCheckoutBodyFulfillmentDestinationPointLatMin).max(initiateCommerceCheckoutBodyFulfillmentDestinationPointLatMax),
+  "lng": zod.number().min(initiateCommerceCheckoutBodyFulfillmentDestinationPointLngMin).max(initiateCommerceCheckoutBodyFulfillmentDestinationPointLngMax)
+}).optional(),
+  "destinationConfirmationToken": zod.string().min(initiateCommerceCheckoutBodyFulfillmentDestinationConfirmationTokenMin).max(initiateCommerceCheckoutBodyFulfillmentDestinationConfirmationTokenMax).optional(),
   "shippingAddress": zod.object({
   "country": zod.enum(['NG']),
   "region": zod.string().min(1).max(initiateCommerceCheckoutBodyFulfillmentShippingAddressRegionMax),
@@ -1549,6 +1564,111 @@ export const GetCommerceDiscoveryResponse = zod.object({
 })
 
 
+export const searchDeliveryDestinationsBodyQueryMin = 3;
+export const searchDeliveryDestinationsBodyQueryMax = 255;
+
+
+
+export const SearchDeliveryDestinationsBody = zod.object({
+  "query": zod.string().min(searchDeliveryDestinationsBodyQueryMin).max(searchDeliveryDestinationsBodyQueryMax)
+})
+
+export const searchDeliveryDestinationsResponseCandidatesMax = 5;
+
+
+
+export const SearchDeliveryDestinationsResponse = zod.object({
+  "candidates": zod.array(zod.object({
+  "label": zod.string(),
+  "lat": zod.number(),
+  "lng": zod.number(),
+  "city": zod.string(),
+  "region": zod.string(),
+  "precision": zod.enum(['address', 'approximate']),
+  "preserveInput": zod.boolean().optional(),
+  "candidateToken": zod.string()
+})).max(searchDeliveryDestinationsResponseCandidatesMax),
+  "broadened": zod.boolean().optional(),
+  "attribution": zod.string()
+})
+
+
+export const resolveDeliveryDestinationBodyCandidateTokenMin = 20;
+export const resolveDeliveryDestinationBodyCandidateTokenMax = 12000;
+
+export const resolveDeliveryDestinationBodyPointLatMin = -90;
+export const resolveDeliveryDestinationBodyPointLatMax = 90;
+
+export const resolveDeliveryDestinationBodyPointLngMin = -180;
+export const resolveDeliveryDestinationBodyPointLngMax = 180;
+
+
+
+export const ResolveDeliveryDestinationBody = zod.object({
+  "candidateToken": zod.string().min(resolveDeliveryDestinationBodyCandidateTokenMin).max(resolveDeliveryDestinationBodyCandidateTokenMax).optional(),
+  "point": zod.object({
+  "lat": zod.number().min(resolveDeliveryDestinationBodyPointLatMin).max(resolveDeliveryDestinationBodyPointLatMax),
+  "lng": zod.number().min(resolveDeliveryDestinationBodyPointLngMin).max(resolveDeliveryDestinationBodyPointLngMax)
+}).optional()
+})
+
+export const ResolveDeliveryDestinationResponse = zod.object({
+  "label": zod.string(),
+  "lat": zod.number(),
+  "lng": zod.number(),
+  "city": zod.string(),
+  "region": zod.string(),
+  "precision": zod.enum(['address', 'approximate']),
+  "preserveInput": zod.boolean().optional(),
+  "candidateToken": zod.string()
+})
+
+
+export const confirmDeliveryDestinationBodyAddressMin = 5;
+export const confirmDeliveryDestinationBodyAddressMax = 2000;
+
+export const confirmDeliveryDestinationBodyCityMax = 120;
+
+export const confirmDeliveryDestinationBodyRegionMax = 120;
+
+export const confirmDeliveryDestinationBodyLatMin = -90;
+export const confirmDeliveryDestinationBodyLatMax = 90;
+
+export const confirmDeliveryDestinationBodyLngMin = -180;
+export const confirmDeliveryDestinationBodyLngMax = 180;
+
+
+
+export const ConfirmDeliveryDestinationBody = zod.object({
+  "address": zod.string().min(confirmDeliveryDestinationBodyAddressMin).max(confirmDeliveryDestinationBodyAddressMax),
+  "city": zod.string().min(1).max(confirmDeliveryDestinationBodyCityMax),
+  "region": zod.string().min(1).max(confirmDeliveryDestinationBodyRegionMax),
+  "lat": zod.number().min(confirmDeliveryDestinationBodyLatMin).max(confirmDeliveryDestinationBodyLatMax),
+  "lng": zod.number().min(confirmDeliveryDestinationBodyLngMin).max(confirmDeliveryDestinationBodyLngMax),
+  "confirmed": zod.literal(true)
+})
+
+export const confirmDeliveryDestinationResponseConfirmationTokenMin = 20;
+export const confirmDeliveryDestinationResponseConfirmationTokenMax = 12000;
+
+export const confirmDeliveryDestinationResponsePointLatMin = -90;
+export const confirmDeliveryDestinationResponsePointLatMax = 90;
+
+export const confirmDeliveryDestinationResponsePointLngMin = -180;
+export const confirmDeliveryDestinationResponsePointLngMax = 180;
+
+
+
+export const ConfirmDeliveryDestinationResponse = zod.object({
+  "confirmationToken": zod.string().min(confirmDeliveryDestinationResponseConfirmationTokenMin).max(confirmDeliveryDestinationResponseConfirmationTokenMax),
+  "point": zod.object({
+  "lat": zod.number().min(confirmDeliveryDestinationResponsePointLatMin).max(confirmDeliveryDestinationResponsePointLatMax),
+  "lng": zod.number().min(confirmDeliveryDestinationResponsePointLngMin).max(confirmDeliveryDestinationResponsePointLngMax)
+}),
+  "expiresAt": zod.string()
+})
+
+
 /**
  * @summary Create a customer-reviewable immutable JusticeSure quote
  */
@@ -1595,6 +1715,15 @@ export const createCommerceQuoteBodyFulfillmentLocationIdMax = 64;
 
 export const createCommerceQuoteBodyFulfillmentAddressMax = 1000;
 
+export const createCommerceQuoteBodyFulfillmentDestinationPointLatMin = -90;
+export const createCommerceQuoteBodyFulfillmentDestinationPointLatMax = 90;
+
+export const createCommerceQuoteBodyFulfillmentDestinationPointLngMin = -180;
+export const createCommerceQuoteBodyFulfillmentDestinationPointLngMax = 180;
+
+export const createCommerceQuoteBodyFulfillmentDestinationConfirmationTokenMin = 20;
+export const createCommerceQuoteBodyFulfillmentDestinationConfirmationTokenMax = 12000;
+
 export const createCommerceQuoteBodyFulfillmentShippingAddressRegionMax = 80;
 
 export const createCommerceQuoteBodyFulfillmentShippingAddressCityMax = 120;
@@ -1639,6 +1768,12 @@ export const CreateCommerceQuoteBody = zod.object({
   "locationId": zod.string().min(createCommerceQuoteBodyFulfillmentLocationIdMin).max(createCommerceQuoteBodyFulfillmentLocationIdMax).optional(),
   "address": zod.string().min(1).max(createCommerceQuoteBodyFulfillmentAddressMax).optional(),
   "destinationCountry": zod.enum(['NG']).optional(),
+  "destinationVerification": zod.enum(['customer_confirmed_ng']).optional(),
+  "destinationPoint": zod.object({
+  "lat": zod.number().min(createCommerceQuoteBodyFulfillmentDestinationPointLatMin).max(createCommerceQuoteBodyFulfillmentDestinationPointLatMax),
+  "lng": zod.number().min(createCommerceQuoteBodyFulfillmentDestinationPointLngMin).max(createCommerceQuoteBodyFulfillmentDestinationPointLngMax)
+}).optional(),
+  "destinationConfirmationToken": zod.string().min(createCommerceQuoteBodyFulfillmentDestinationConfirmationTokenMin).max(createCommerceQuoteBodyFulfillmentDestinationConfirmationTokenMax).optional(),
   "shippingAddress": zod.object({
   "country": zod.enum(['NG']),
   "region": zod.string().min(1).max(createCommerceQuoteBodyFulfillmentShippingAddressRegionMax),

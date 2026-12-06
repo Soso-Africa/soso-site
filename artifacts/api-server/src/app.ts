@@ -44,7 +44,7 @@ app.use(
 );
 app.use(cookieParser());
 // Opaque shopper sessions are independent of Staff sessions and do not need Clerk.
-app.use(["/api/account", "/api/shopper", "/api/payment/quote", "/api/payment/initiate"], loadShopperSession, requireShopperOrigin);
+app.use(["/api/account", "/api/shopper", "/api/payment/quote", "/api/payment/initiate", "/api/payment/destinations"], loadShopperSession, requireShopperOrigin);
 function preserveRawBody(req: express.Request, _res: express.Response, buffer: Buffer) {
   (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
 }

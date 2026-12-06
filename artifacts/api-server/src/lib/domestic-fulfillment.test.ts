@@ -10,6 +10,32 @@ const delivery = {
   },
 };
 
+test("confirmed delivery preserves exact point and authority; partial, non-finite and downgraded confirmation is rejected", () => {
+  const confirmation = { destinationVerification: "customer_confirmed_ng" as const,
+    destinationPoint: { lat: 9.07110967348681, lng: 7.471527223429963 },
+    destinationConfirmationToken: "synthetic-confirmation-token-for-tests" };
+  const parsed = domesticFulfillment({ ...delivery, ...confirmation })!;
+  assert.deepEqual(parsed.destinationPoint, confirmation.destinationPoint);
+  assert.equal(parsed.destinationConfirmationToken, confirmation.destinationConfirmationToken);
+  for (const bad of [
+    { ...confirmation, destinationVerification: "pricing_only" },
+    { ...confirmation, destinationPoint: undefined },
+    { ...confirmation, destinationPoint: { lat: NaN, lng: 7 } },
+    { ...confirmation, destinationPoint: { lat: 91, lng: 7 } },
+    { ...confirmation, destinationConfirmationToken: "" },
+  ]) assert.equal(domesticFulfillment({ ...delivery, ...bad }), null);
+  const expected = { ...parsed, deliveryQuoteToken: "signed-delivery-quote-test-token" };
+  assert.equal(deliveryQuoteMatches(expected, expected), true);
+  assert.equal(deliveryQuoteMatches({ ...expected, destinationConfirmationToken: undefined }, expected), true);
+  for (const changed of [
+    { ...expected, destinationPoint: { lat: 9, lng: 7 } },
+    { ...expected, destinationVerification: "pricing_only" },
+    { ...expected, destinationConfirmationToken: "other-confirmation-token" },
+    { ...expected, destinationVerification: undefined },
+  ]) assert.equal(deliveryQuoteMatches(changed, expected), false);
+  assert.equal(domesticFulfillment({ type: "pickup", locationId: "2f7ee0e8-f2bc-4f08-aac1-67687b2c8652", ...confirmation }), null);
+});
+
 test("domestic delivery requires an explicit matching Nigerian destination and complete structured address", () => {
   const parsed = domesticFulfillment(delivery)!;
   assert.equal(parsed.address, "1 Example Road, Ikeja, Lagos, Nigeria");

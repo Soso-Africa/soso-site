@@ -340,6 +340,51 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CommerceDiscovery" }
+  /payment/destinations/search:
+    post:
+      operationId: searchDeliveryDestinations
+      tags: [commerce]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeliveryDestinationSearchInput" }
+      responses:
+        "200":
+          description: Provisional locations only; never a confirmed delivery destination
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeliveryDestinationSearchResult" }
+  /payment/destinations/resolve:
+    post:
+      operationId: resolveDeliveryDestination
+      tags: [commerce]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeliveryDestinationResolveInput" }
+      responses:
+        "200":
+          description: Provisional locality for a selected candidate or corrected map point
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeliveryDestinationCandidate" }
+  /payment/destinations/confirm:
+    post:
+      operationId: confirmDeliveryDestination
+      tags: [commerce]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeliveryDestinationConfirmationInput" }
+      responses:
+        "200":
+          description: Short-lived authority for the explicitly reviewed address and point
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeliveryDestinationConfirmation" }
   /payment/quote:
     post:
       operationId: createCommerceQuote
@@ -3111,6 +3156,66 @@ components:
         selectedColourLabel: { type: string, minLength: 1, maxLength: 80 }
         selectedColourHex: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
         customColour: { type: string, minLength: 1, maxLength: 200 }
+    DeliveryDestinationPoint:
+      type: object
+      additionalProperties: false
+      required: [lat, lng]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+    DeliveryDestinationSearchInput:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query: { type: string, minLength: 3, maxLength: 255 }
+    DeliveryDestinationResolveInput:
+      type: object
+      additionalProperties: false
+      properties:
+        candidateToken: { type: string, minLength: 20, maxLength: 12000 }
+        point: { $ref: "#/components/schemas/DeliveryDestinationPoint" }
+    DeliveryDestinationCandidate:
+      type: object
+      additionalProperties: false
+      required: [label, lat, lng, city, region, precision, candidateToken]
+      properties:
+        label: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        city: { type: string }
+        region: { type: string }
+        precision: { type: string, enum: [address, approximate] }
+        preserveInput: { type: boolean }
+        candidateToken: { type: string }
+    DeliveryDestinationSearchResult:
+      type: object
+      required: [candidates, attribution]
+      properties:
+        candidates:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/DeliveryDestinationCandidate" }
+        broadened: { type: boolean }
+        attribution: { type: string }
+    DeliveryDestinationConfirmationInput:
+      type: object
+      additionalProperties: false
+      required: [address, city, region, lat, lng, confirmed]
+      properties:
+        address: { type: string, minLength: 5, maxLength: 2000 }
+        city: { type: string, minLength: 1, maxLength: 120 }
+        region: { type: string, minLength: 1, maxLength: 120 }
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+        confirmed: { type: boolean, enum: [true] }
+    DeliveryDestinationConfirmation:
+      type: object
+      required: [confirmationToken, point, expiresAt]
+      properties:
+        confirmationToken: { type: string, minLength: 20, maxLength: 12000 }
+        point: { $ref: "#/components/schemas/DeliveryDestinationPoint" }
+        expiresAt: { type: string }
     CommerceFulfillmentInput:
       type: object
       required: [type]
@@ -3119,6 +3224,9 @@ components:
         locationId: { type: string, minLength: 36, maxLength: 64 }
         address: { type: string, minLength: 1, maxLength: 1000 }
         destinationCountry: { type: string, enum: [NG] }
+        destinationVerification: { type: string, enum: [customer_confirmed_ng] }
+        destinationPoint: { $ref: "#/components/schemas/DeliveryDestinationPoint" }
+        destinationConfirmationToken: { type: string, minLength: 20, maxLength: 12000 }
         shippingAddress:
           $ref: "#/components/schemas/CommerceShippingAddress"
     CommerceShippingAddress:

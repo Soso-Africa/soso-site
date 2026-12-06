@@ -9,7 +9,7 @@ const states = [
 ];
 const inputClass = "mt-2 w-full bg-transparent border border-border px-4 py-3.5 outline-none focus:border-foreground";
 
-export function DomesticDeliveryFields({ error }: { error?: string | null }) {
+export function DomesticDeliveryFields({ help }: { help?: string | null }) {
   const hintId = React.useId();
   const errorId = React.useId();
   return (
@@ -18,12 +18,12 @@ export function DomesticDeliveryFields({ error }: { error?: string | null }) {
       <p id={hintId} className="text-xs leading-relaxed text-secondary">
         Delivery within Nigeria only. We will use the name and phone number above for the recipient.
         Delivery charges will be shown in your order review before payment. International delivery is not available yet.
-        {" "}Include your house or building number and street; a nearby landmark can help locate the address.
+        {" "}No street number or postcode? That is fine—use your area, nearest landmark or directions. We will help locate it.
       </p>
       <label className="block">Country<input value="Nigeria" readOnly className={inputClass} autoComplete="country-name" /></label>
-      <label className="block">Street address<input required name="address" maxLength={250} autoComplete="address-line1"
-        aria-invalid={error ? true : undefined} aria-describedby={error ? `${hintId} ${errorId}` : hintId} className={inputClass} /></label>
-      {error && <p id={errorId} className="text-sm leading-relaxed text-destructive">{error}</p>}
+      <label className="block">Street, area or landmark<input required name="address" maxLength={250} autoComplete="address-line1"
+        aria-describedby={help ? `${hintId} ${errorId}` : hintId} className={inputClass} /></label>
+      {help && <p id={errorId} role="status" className="border border-border bg-muted/30 px-4 py-3 text-sm text-secondary">{help}</p>}
       <label className="block">Apartment, building or landmark (optional)<input name="addressLine2" maxLength={250} autoComplete="address-line2" className={inputClass} /></label>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">State / FCT

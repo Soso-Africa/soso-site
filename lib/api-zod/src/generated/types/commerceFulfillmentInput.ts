@@ -6,8 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CommerceFulfillmentInputDestinationCountry } from './commerceFulfillmentInputDestinationCountry';
+import type { CommerceFulfillmentInputDestinationVerification } from './commerceFulfillmentInputDestinationVerification';
 import type { CommerceFulfillmentInputType } from './commerceFulfillmentInputType';
 import type { CommerceShippingAddress } from './commerceShippingAddress';
+import type { DeliveryDestinationPoint } from './deliveryDestinationPoint';
 
 export interface CommerceFulfillmentInput {
   type: CommerceFulfillmentInputType;
@@ -22,5 +24,12 @@ export interface CommerceFulfillmentInput {
      */
   address?: string;
   destinationCountry?: CommerceFulfillmentInputDestinationCountry;
+  destinationVerification?: CommerceFulfillmentInputDestinationVerification;
+  destinationPoint?: DeliveryDestinationPoint;
+  /**
+     * @minLength 20
+     * @maxLength 12000
+     */
+  destinationConfirmationToken?: string;
   shippingAddress?: CommerceShippingAddress;
 }
