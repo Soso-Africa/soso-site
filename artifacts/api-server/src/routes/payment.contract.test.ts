@@ -774,6 +774,56 @@ test("persisted quote confirms only for its browser and recovers payment with de
       assert.equal(verify.mock.callCount(), calls);
       assert.equal(reconcile.mock.callCount(), 1);
     });
+    await t.test("partial addresses keep confirmed point authority through proxy, signed fee and durable order intent", async (partial) => {
+      const address = "Agadez Cres, Wuse 2, Abuja, Federal Capital Territory, Nigeria";
+      const point = { lat: 9.07110967348681, lng: 7.471527223429963 };
+      const confirmationToken = "synthetic-private-confirmation-for-partial-address";
+      const signedToken = "synthetic-signed-delivery-quote-for-partial-address";
+      const deliveryQuoteId = crypto.randomUUID();
+      partial.mock.method(client, "listStoreFulfillmentOptions", async () => ["pickup", "delivery"]);
+      partial.mock.method(client, "destinationRequest", async (operation: Parameters<typeof client.destinationRequest>[0], input: Parameters<typeof client.destinationRequest>[1]) => {
+        assert.equal(operation, "confirm");
+        assert.deepEqual(input, { address, city: "Abuja", region: "Federal Capital Territory", ...point, confirmed: true });
+        return { confirmationToken, point, expiresInSeconds: 600,
+          evidence: { source: "customer_and_geography", strength: "customer_confirmed_point", country: "NG" } };
+      });
+      const confirmed = await post("destinations/confirm", { address, city: "Abuja", region: "Federal Capital Territory", ...point, confirmed: true });
+      assert.equal(confirmed.status, 200);
+      assert.equal(confirmed.headers.get("cache-control"), "no-store");
+      const accepted = await jsonObject(confirmed);
+      assert.equal(accepted.confirmationToken, confirmationToken);
+      assert.deepEqual(accepted.point, point);
+      assert.ok(Date.parse(String(accepted.expiresAt)) > Date.now());
+      const confirmation = { destinationVerification: "customer_confirmed_ng" as const,
+        destinationPoint: point, destinationConfirmationToken: confirmationToken };
+      const request = { ...payload, checkoutOperationId: `partial-${crypto.randomUUID()}`,
+        fulfillment: { type: "delivery" as const, destinationCountry: "NG", address, ...confirmation,
+          shippingAddress: { country: "NG", region: "Federal Capital Territory", city: "Abuja", postalCode: "",
+            addressLines: ["Agadez Cres", "Wuse 2"], recipientName: payload.customer.name, recipientPhone: payload.customer.phone } } };
+      const expectedFulfillment = { type: "delivery" as const, destinationCountry: "NG", address,
+        ...confirmation, deliveryQuoteToken: signedToken };
+      partial.mock.method(client, "createDomesticDeliveryQuote", async (input: Parameters<typeof client.createDomesticDeliveryQuote>[0]) => {
+        assert.deepEqual(input, { items: [{ productId, variantId, quantity: 1 }], address, destinationCountry: "NG", ...confirmation });
+        return { quoteToken: signedToken, feeKobo: 200059 };
+      });
+      const deliverySnapshot = { ...structuredClone(immutableQuote), id: deliveryQuoteId,
+        amounts: { subtotalMinor: "10000", shippingMinor: "200059", totalMinor: "210059" },
+        fulfillment: { type: "delivery" as const, locationId: null, address, destinationCountry: "NG", shippingAddress: null,
+          destinationVerification: "customer_confirmed_ng", destinationPoint: point } };
+      partial.mock.method(client, "createPriceQuote", async (input: Parameters<typeof client.createPriceQuote>[0]) => {
+        assert.deepEqual(input.fulfillment, expectedFulfillment);
+        return structuredClone(deliverySnapshot);
+      });
+      partial.mock.method(client, "getPriceQuote", async () => structuredClone(deliverySnapshot));
+      const response = await post("quote", request);
+      assert.equal(response.status, 201, JSON.stringify(await response.clone().json()));
+      const customerSnapshot = await jsonObject(response);
+      assert.equal((customerSnapshot.amounts as Record<string, unknown>).shippingMinor, "200059");
+      assert.equal(JSON.stringify(customerSnapshot).includes(confirmationToken), false);
+      const [stored] = await db.select().from(commerceCheckoutAttemptsTable).where(eq(commerceCheckoutAttemptsTable.quoteId, deliveryQuoteId));
+      assert.deepEqual((stored.orderRequestBody as { fulfillment: unknown }).fulfillment, expectedFulfillment);
+      assert.equal((stored.quoteSnapshot as { fulfillment: Record<string, unknown> }).fulfillment.destinationConfirmationToken, undefined);
+    });
   } finally {
     if (server) await new Promise<void>((resolve, reject) => server!.close((error) => error ? reject(error) : resolve()));
     // All fixture rows are removed by the isolated-schema runner, including

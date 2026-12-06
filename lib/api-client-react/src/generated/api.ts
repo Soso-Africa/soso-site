@@ -60,6 +60,12 @@ import type {
   CustomerMeasurements,
   DeleteShopperMeasurement200,
   DeleteStaffNewsletterGroup200,
+  DeliveryDestinationCandidate,
+  DeliveryDestinationConfirmation,
+  DeliveryDestinationConfirmationInput,
+  DeliveryDestinationResolveInput,
+  DeliveryDestinationSearchInput,
+  DeliveryDestinationSearchResult,
   DisconnectCatalogueGoogle200,
   DownloadStaffMailboxAttachmentParams,
   Enquiry,
@@ -5420,6 +5426,201 @@ export function useGetCommerceDiscovery<TData = Awaited<ReturnType<typeof getCom
 
 
 
+
+export const getSearchDeliveryDestinationsUrl = () => {
+
+
+
+
+  return `/api/payment/destinations/search`
+}
+
+export const searchDeliveryDestinations = async (deliveryDestinationSearchInput: DeliveryDestinationSearchInput, options?: Parameters<typeof customFetch>[1]): Promise<DeliveryDestinationSearchResult> => {
+
+  return customFetch<DeliveryDestinationSearchResult>(getSearchDeliveryDestinationsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(deliveryDestinationSearchInput)
+  }
+);}
+
+
+
+
+
+export const getSearchDeliveryDestinationsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof searchDeliveryDestinations>>, TError,{data: BodyType<DeliveryDestinationSearchInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof searchDeliveryDestinations>>, TError,{data: BodyType<DeliveryDestinationSearchInput>}, TContext> => {
+
+const mutationKey = ['searchDeliveryDestinations'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof searchDeliveryDestinations>>, {data: BodyType<DeliveryDestinationSearchInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  searchDeliveryDestinations(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SearchDeliveryDestinationsMutationResult = NonNullable<Awaited<ReturnType<typeof searchDeliveryDestinations>>>
+    export type SearchDeliveryDestinationsMutationBody = BodyType<DeliveryDestinationSearchInput>
+    export type SearchDeliveryDestinationsMutationError = ErrorType<unknown>
+
+    export const useSearchDeliveryDestinations = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof searchDeliveryDestinations>>, TError,{data: BodyType<DeliveryDestinationSearchInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof searchDeliveryDestinations>>,
+        TError,
+        {data: BodyType<DeliveryDestinationSearchInput>},
+        TContext
+      > => {
+      return useMutation(getSearchDeliveryDestinationsMutationOptions(options));
+    }
+
+export const getResolveDeliveryDestinationUrl = () => {
+
+
+
+
+  return `/api/payment/destinations/resolve`
+}
+
+export const resolveDeliveryDestination = async (deliveryDestinationResolveInput: DeliveryDestinationResolveInput, options?: Parameters<typeof customFetch>[1]): Promise<DeliveryDestinationCandidate> => {
+
+  return customFetch<DeliveryDestinationCandidate>(getResolveDeliveryDestinationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(deliveryDestinationResolveInput)
+  }
+);}
+
+
+
+
+
+export const getResolveDeliveryDestinationMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveDeliveryDestination>>, TError,{data: BodyType<DeliveryDestinationResolveInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resolveDeliveryDestination>>, TError,{data: BodyType<DeliveryDestinationResolveInput>}, TContext> => {
+
+const mutationKey = ['resolveDeliveryDestination'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resolveDeliveryDestination>>, {data: BodyType<DeliveryDestinationResolveInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  resolveDeliveryDestination(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResolveDeliveryDestinationMutationResult = NonNullable<Awaited<ReturnType<typeof resolveDeliveryDestination>>>
+    export type ResolveDeliveryDestinationMutationBody = BodyType<DeliveryDestinationResolveInput>
+    export type ResolveDeliveryDestinationMutationError = ErrorType<unknown>
+
+    export const useResolveDeliveryDestination = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveDeliveryDestination>>, TError,{data: BodyType<DeliveryDestinationResolveInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resolveDeliveryDestination>>,
+        TError,
+        {data: BodyType<DeliveryDestinationResolveInput>},
+        TContext
+      > => {
+      return useMutation(getResolveDeliveryDestinationMutationOptions(options));
+    }
+
+export const getConfirmDeliveryDestinationUrl = () => {
+
+
+
+
+  return `/api/payment/destinations/confirm`
+}
+
+export const confirmDeliveryDestination = async (deliveryDestinationConfirmationInput: DeliveryDestinationConfirmationInput, options?: Parameters<typeof customFetch>[1]): Promise<DeliveryDestinationConfirmation> => {
+
+  return customFetch<DeliveryDestinationConfirmation>(getConfirmDeliveryDestinationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(deliveryDestinationConfirmationInput)
+  }
+);}
+
+
+
+
+
+export const getConfirmDeliveryDestinationMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmDeliveryDestination>>, TError,{data: BodyType<DeliveryDestinationConfirmationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmDeliveryDestination>>, TError,{data: BodyType<DeliveryDestinationConfirmationInput>}, TContext> => {
+
+const mutationKey = ['confirmDeliveryDestination'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmDeliveryDestination>>, {data: BodyType<DeliveryDestinationConfirmationInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  confirmDeliveryDestination(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmDeliveryDestinationMutationResult = NonNullable<Awaited<ReturnType<typeof confirmDeliveryDestination>>>
+    export type ConfirmDeliveryDestinationMutationBody = BodyType<DeliveryDestinationConfirmationInput>
+    export type ConfirmDeliveryDestinationMutationError = ErrorType<unknown>
+
+    export const useConfirmDeliveryDestination = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmDeliveryDestination>>, TError,{data: BodyType<DeliveryDestinationConfirmationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof confirmDeliveryDestination>>,
+        TError,
+        {data: BodyType<DeliveryDestinationConfirmationInput>},
+        TContext
+      > => {
+      return useMutation(getConfirmDeliveryDestinationMutationOptions(options));
+    }
 
 export const getCreateCommerceQuoteUrl = () => {
 

@@ -14,6 +14,9 @@ export type JusticeSureFulfillment = {
   address?: string;
   deliveryQuoteToken?: string;
   destinationCountry?: string;
+  destinationVerification?: "customer_confirmed_ng";
+  destinationPoint?: { lat: number; lng: number };
+  destinationConfirmationToken?: string;
   shippingAddress?: {
     country: string; region: string; city: string; postalCode: string; addressLines: string[];
     recipientName: string; recipientPhone: string; deliveryInstructions?: string;
@@ -60,6 +63,9 @@ export type JusticeSureQuoteLine = {
 export type JusticeSureQuoteFulfillment = {
   type: "pickup" | "delivery"; locationId: string | null; address: string | null; destinationCountry: string;
   shippingAddress: Record<string, unknown> | null; corridor?: Record<string, unknown>;
+  destinationVerification?: string;
+  destinationPoint?: { lat: number; lng: number } | null;
+  destinationConfirmationToken?: string;
 };
 export type JusticeSureOrderRequestBody = {
   customerExternalId?: string;
@@ -332,13 +338,24 @@ export class JusticeSureCommerceClient {
   async createPriceQuote(input: { items: JusticeSureLineItem[]; fulfillment: JusticeSureFulfillment; displayCurrency?: string; paymentMethod?: JusticeSurePaymentMethod; provider?: JusticeSureProvider; customerCountry?: string }): Promise<JusticeSureQuote> {
     const { body } = await this.request("/price-quotes", { method: "POST", body: JSON.stringify(input) }); return this.parseQuote(data(body), true);
   }
-  async createDomesticDeliveryQuote(input: { items: JusticeSureLineItem[]; address: string; locationId?: string }): Promise<{ quoteToken: string; feeKobo: number }> {
+  async destinationRequest(path: "search" | "resolve" | "confirm", input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { body } = await this.request(`/destinations/${path}`, { method: "POST", body: JSON.stringify(input) });
+    return object(data(body), "destination result");
+  }
+  async createDomesticDeliveryQuote(input: {
+    items: JusticeSureLineItem[]; address: string; locationId?: string; destinationCountry?: "NG";
+    destinationVerification?: "customer_confirmed_ng";
+    destinationPoint?: { lat: number; lng: number }; destinationConfirmationToken?: string;
+  }): Promise<{ quoteToken: string; feeKobo: number }> {
     const { body } = await this.request("/delivery-quotes", { method: "POST", body: JSON.stringify(input) });
     const result = data(body);
     if (typeof result.quoteToken !== "string" || result.quoteToken.length < 20 || result.quoteToken.length > 4000
       || typeof result.feeKobo !== "number" || !Number.isSafeInteger(result.feeKobo) || result.feeKobo < 0
       || typeof result.cartSubtotalKobo !== "number" || !Number.isSafeInteger(result.cartSubtotalKobo) || result.cartSubtotalKobo < 0) {
       throw new JusticeSureRequestError("JusticeSure returned an invalid domestic delivery quote.", 502);
+    }
+    if (input.destinationVerification && object(result.verification, "delivery verification").mode !== input.destinationVerification) {
+      throw new JusticeSureRequestError("Delivery verification changed. Confirm your destination again.", 502);
     }
     return { quoteToken: result.quoteToken, feeKobo: result.feeKobo };
   }
@@ -377,6 +394,9 @@ export class JusticeSureCommerceClient {
       result.fulfillment = {
         type: fulfillment.type, locationId: fulfillment.locationId as string | null, address: fulfillment.address as string | null,
         destinationCountry: fulfillment.destinationCountry, shippingAddress: fulfillment.shippingAddress as Record<string, unknown> | null,
+        ...(fulfillment.destinationVerification !== undefined ? { destinationVerification: nonempty(fulfillment.destinationVerification, "destination verification") } : {}),
+        ...(fulfillment.destinationPoint !== undefined ? { destinationPoint: fulfillment.destinationPoint as { lat: number; lng: number } | null } : {}),
+        ...(fulfillment.destinationConfirmationToken !== undefined ? { destinationConfirmationToken: nonempty(fulfillment.destinationConfirmationToken, "destination confirmation") } : {}),
         ...(fulfillment.corridor && typeof fulfillment.corridor === "object" && !Array.isArray(fulfillment.corridor) ? { corridor: fulfillment.corridor as Record<string, unknown> } : {}),
       };
     }

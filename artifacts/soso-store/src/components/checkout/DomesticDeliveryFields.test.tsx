@@ -15,11 +15,14 @@ test("delivery form exposes Nigerian state, city and street fields without offer
   assert.doesNotMatch(html, /United Kingdom|United States/);
 });
 
-test("an unlocated destination is linked accessibly to the street field", () => {
-  const html = renderToStaticMarkup(<DomesticDeliveryFields error="Check the street, city and state." />);
-  assert.match(html, /<input(?=[^>]*name="address")(?=[^>]*aria-invalid="true")(?=[^>]*aria-describedby="[^"]+")[^>]*>/);
-  assert.match(html, /Check the street, city and state/);
-  assert.match(html, /nearby landmark/);
+test("map lookup help is accessible without declaring the shopper's address invalid", () => {
+  const html = renderToStaticMarkup(<DomesticDeliveryFields help="The map service could not match this address. Your address may still be correct." />);
+  assert.match(html, /<input(?=[^>]*name="address")(?=[^>]*aria-describedby="[^"]+")[^>]*>/);
+  assert.match(html, /address may still be correct/);
+  assert.match(html, /role="status"/);
+  assert.doesNotMatch(html, /aria-invalid="true"|role="alert"/);
+  assert.match(html, /nearest landmark/);
+  assert.match(html, /No street number or postcode/);
   assert.doesNotMatch(renderToStaticMarkup(<DomesticDeliveryFields />), /aria-invalid="true"/);
 });
 

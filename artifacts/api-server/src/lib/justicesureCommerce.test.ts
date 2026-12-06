@@ -158,7 +158,9 @@ test("retrieved quote fixture uses the v3.3 QuoteLine inventoryItemId schema", a
     amounts: { subtotalMinor: "100", discountMinor: "0", taxMinor: "0", shippingMinor: "0", insuranceMinor: "0", dutyMinor: "0", brokerageMinor: "0", roundingMinor: "0", totalMinor: "100" },
     fxSnapshotId: null,
     lines: [{ inventoryItemId: "0efebec6-2687-4d2f-9350-f67282534d30", name: "Suit", quantity: 1, unitPrice: 1, unitPriceKobo: "100" }],
-    fulfillment: { type: "delivery", locationId: null, address: "1 Example Road", destinationCountry: "NG", shippingAddress: null },
+    fulfillment: { type: "delivery", locationId: null, address: "1 Example Road", destinationCountry: "NG", shippingAddress: null,
+      destinationVerification: "customer_confirmed_ng", destinationPoint: { lat: 9.07, lng: 7.47 },
+      destinationConfirmationToken: "synthetic-confirmation-token" },
   } }), { status: 200, headers: { "content-type": "application/json" } });
   try {
     const client = new JusticeSureCommerceClient({
@@ -168,6 +170,9 @@ test("retrieved quote fixture uses the v3.3 QuoteLine inventoryItemId schema", a
     const quote = await client.getPriceQuote("0efebec6-2687-4d2f-9350-f67282534d30");
     assert.equal(quote.lines?.[0]?.inventoryItemId, "0efebec6-2687-4d2f-9350-f67282534d30");
     assert.equal(quote.lines?.[0]?.variantId, null);
+    assert.equal(quote.fulfillment?.destinationVerification, "customer_confirmed_ng");
+    assert.deepEqual(quote.fulfillment?.destinationPoint, { lat: 9.07, lng: 7.47 });
+    assert.equal(quote.fulfillment?.destinationConfirmationToken, "synthetic-confirmation-token");
   } finally {
     globalThis.fetch = originalFetch;
   }

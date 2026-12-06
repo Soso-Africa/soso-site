@@ -7,9 +7,11 @@ import { Seo } from "@/components/Seo";
 import { CurrencyNotice } from "@/components/CurrencySelector";
 import { QuoteReview } from "@/components/checkout/QuoteReview";
 import { DomesticDeliveryFields } from "@/components/checkout/DomesticDeliveryFields";
+import { DeliveryLocationPicker, type DeliveryLocationPickerHandle } from "@/components/checkout/DeliveryLocationPicker";
+import type { DeliveryDestinationConfirmation } from "@workspace/api-client-react";
 import { CustomSizingFields } from "@/components/checkout/CustomSizingFields";
 import { customSizingOrderNotes } from "@/lib/custom-sizing";
-import { deliveryAddressFailureMessage, deliveryFromForm } from "@/lib/domestic-delivery";
+import { deliveryAddressFailureMessage, deliveryFromForm, type ConfirmedDeliveryLocation } from "@/lib/domestic-delivery";
 import { useCart } from "@/context/CartContext";
 import { clearCheckoutOperation, commerceGateway, CommerceRemoteError, savePaymentAttempt, type CommerceDiscovery, type CommerceQuote, type PickupLocation } from "@/lib/commerce";
 import { naira } from "@/lib/utils";
@@ -38,11 +40,15 @@ export default function Checkout() {
 
 function CheckoutContent() {
   const formRef = useRef<HTMLFormElement>(null);
+  const locationPickerRef = useRef<DeliveryLocationPickerHandle>(null);
   const [accountReady, setAccountReady] = useState(false);
   const { items, cartTotal, openDrawer } = useCart();
   const [state, setState] = useState<CheckoutState>("ready");
   const [message, setMessage] = useState("");
-  const [deliveryAddressError, setDeliveryAddressError] = useState<string | null>(null);
+  const [deliveryLocationHelp, setDeliveryLocationHelp] = useState<string | null>(null);
+  const [deliveryDestination, setDeliveryDestination] = useState({ address: "", city: "", region: "", postalCode: "" });
+  const [deliveryConfirmation, setDeliveryConfirmation] = useState<ConfirmedDeliveryLocation | null>(null);
+  const quoteGeneration = useRef(0);
   const [discovery, setDiscovery] = useState<CommerceDiscovery | null>(null);
   const [quote, setQuote] = useState<CommerceQuote | null>(null);
   const [provider, setProvider] = useState<CommerceDiscovery["paymentMethods"]["providers"][number]["provider"] | "">("");
@@ -60,12 +66,10 @@ function CheckoutContent() {
     item.commerceProductId, item.commerceVariantId, item.quantity, item.selectedColourId, item.selectedColourHex, item.customColour ?? "",
   ])), [items]);
   useEffect(() => {
+    quoteGeneration.current++;
     setQuote(null);
-    setState((current) => current === "reviewing" ? "ready" : current);
+    setState("ready");
   }, [cartSignature]);
-  useEffect(() => {
-    if (deliveryAddressError) formRef.current?.querySelector<HTMLInputElement>('input[name="address"]')?.focus();
-  }, [deliveryAddressError]);
   const readyProviders = useMemo(
     () => discovery?.paymentMethods.providers.filter((item) => item.eligible && item.chargeCurrencies.includes(currency) && item.settlementCurrencies.includes(currency)) ?? [],
     [currency, discovery],
@@ -102,10 +106,15 @@ function CheckoutContent() {
     trackStorefrontEvent("checkout_field_error", { fieldName: e.currentTarget.name });
   };
   const invalidateQuote = () => {
-    if (quote) {
-      setQuote(null);
-      setState("ready");
-    }
+    quoteGeneration.current++;
+    setQuote(null);
+    setMessage("");
+    setDeliveryLocationHelp(null);
+    setState("ready");
+  };
+  const locationChanged = (confirmation: DeliveryDestinationConfirmation | null) => {
+    setDeliveryConfirmation(confirmation ? { ...confirmation, address: deliveryDestination.address } : null);
+    if (!confirmation) { invalidateQuote(); setState("ready"); }
   };
 
   const startCheckout = async (event: FormEvent<HTMLFormElement>) => {
@@ -129,6 +138,17 @@ function CheckoutContent() {
       return;
     }
     const form = new FormData(event.currentTarget);
+    const generation = quoteGeneration.current;
+    let confirmedLocation = deliveryConfirmation;
+    if (fulfillmentType === "delivery" && (!confirmedLocation
+      || confirmedLocation.address !== deliveryFromForm(form).address
+      || Date.parse(confirmedLocation.expiresAt) <= Date.now())) {
+      setState("processing");
+      const next = await locationPickerRef.current?.confirm();
+      if (!next) { setState("ready"); return; }
+      if (generation !== quoteGeneration.current) { setState("ready"); return; }
+      confirmedLocation = { ...next, address: deliveryFromForm(form).address };
+    }
     let notes: string;
     try {
       notes = customSizingOrderNotes(form, items.some((item) => item.size === "Custom"));
@@ -139,7 +159,7 @@ function CheckoutContent() {
     }
     setState("processing");
     setMessage("");
-    setDeliveryAddressError(null);
+    setDeliveryLocationHelp(null);
     trackStorefrontEvent("checkout_started", {
       itemIds: items.map((item) => item.commerceVariantId ?? item.commerceProductId ?? item.slug),
       value: cartTotal,
@@ -159,7 +179,7 @@ function CheckoutContent() {
             },
             fulfillment: fulfillmentType === "pickup"
               ? { type: "pickup", locationId }
-              : deliveryFromForm(form),
+              : deliveryFromForm(form, confirmedLocation),
             notes,
           items,
           displayCurrency: currency,
@@ -168,12 +188,14 @@ function CheckoutContent() {
         };
         if (!quote) {
           const nextQuote = await commerceGateway.createQuote(request);
+          if (generation !== quoteGeneration.current) return;
           setQuote(nextQuote);
           setQuotedDeliveryAddress(request.fulfillment.type === "delivery" ? request.fulfillment.address : undefined);
           setState("reviewing");
           return;
         }
         const result = await commerceGateway.createCheckoutSession({ ...request, quoteId: quote.id });
+         if (generation !== quoteGeneration.current) return;
         if (result.checkoutUrl) {
           savePaymentAttempt(result.attemptId);
           window.location.assign(result.checkoutUrl);
@@ -183,15 +205,20 @@ function CheckoutContent() {
         setState("payment-unavailable");
         setMessage(copy.paymentUnavailableMessage);
     } catch (error) {
-        // A rejected destination is a correctable quote error, not a failed
-        // payment. Keep the bag/contact fields and never substitute a fee.
+        if (generation !== quoteGeneration.current) return;
+         // Mapping failures are not proof that the shopper's address is wrong.
+         // Preserve their wording and provide location help without marking the
+         // street field invalid or reporting a shopper validation error.
         const addressMessage = !quote && fulfillmentType === "delivery" && error instanceof CommerceRemoteError
           ? deliveryAddressFailureMessage(error.code) : null;
         if (addressMessage) {
-          setDeliveryAddressError(addressMessage);
-          setState("payment-unavailable");
-          setMessage(addressMessage);
-          trackStorefrontEvent("checkout_field_error", { fieldName: "address" });
+           if (error instanceof CommerceRemoteError
+             && /delivery_(?:point|confirmation|destination)|delivery_address_not_found/i.test(error.code)) {
+             locationPickerRef.current?.resetConfirmation();
+           }
+           setDeliveryLocationHelp(addressMessage);
+           setState("ready");
+           setMessage("");
           return;
         }
         if (error instanceof CommerceRemoteError && (error.status === 410 || error.code === "QUOTE_EXPIRED_REQUOTE_REQUIRED")) {
@@ -238,16 +265,23 @@ function CheckoutContent() {
               formRef={formRef}
               fulfillmentType={fulfillmentType}
               onReadyChange={setAccountReady}
-              onIdentityChange={() => { setQuote(null); setState((current) => current === "reviewing" ? "ready" : current); }}
+              onIdentityChange={() => { quoteGeneration.current++; setQuote(null); setState("ready"); }}
             />
-            <form ref={formRef} className="mt-6 space-y-5" onSubmit={startCheckout} onChange={(event) => {
+            <form ref={formRef} className="mt-6" onSubmit={startCheckout} onChange={(event) => {
               invalidateQuote();
-              if (deliveryAddressError && ["address", "addressLine2", "city", "region", "postalCode", "fulfillmentType"].includes(event.target.getAttribute("name") ?? "")) {
-                setDeliveryAddressError(null);
+              const name = event.target.getAttribute("name") ?? "";
+              if (["address", "addressLine2", "city", "region", "postalCode", "fulfillmentType"].includes(name)) {
+                const fields = deliveryFromForm(new FormData(event.currentTarget));
+                setDeliveryDestination({ address: fields.address, city: fields.shippingAddress.city, region: fields.shippingAddress.region, postalCode: fields.shippingAddress.postalCode });
+                setDeliveryConfirmation(null);
+              }
+              if (deliveryLocationHelp && ["address", "addressLine2", "city", "region", "postalCode", "fulfillmentType"].includes(name)) {
+                setDeliveryLocationHelp(null);
                 setMessage("");
                 setState("ready");
               }
             }}>
+              <fieldset disabled={state === "processing"} className="min-w-0 space-y-5">
               {items.some((item) => item.size === "Custom") && <CustomSizingFields />}
               <div className="grid sm:grid-cols-2 gap-5">
                 <label className="text-sm">
@@ -287,7 +321,12 @@ function CheckoutContent() {
                  </label>
                )}
                {fulfillmentType === "delivery" && (
-                 <DomesticDeliveryFields error={deliveryAddressError} />
+                 <fieldset disabled={state === "processing"} className="min-w-0 space-y-6">
+                   <DomesticDeliveryFields help={deliveryLocationHelp} />
+                   <DeliveryLocationPicker ref={locationPickerRef} key={deliveryDestination.postalCode}
+                     address={deliveryDestination.address} city={deliveryDestination.city} region={deliveryDestination.region}
+                     onChange={locationChanged} disabled={state === "processing"} />
+                 </fieldset>
                )}
                {!canPickup && !canDeliver && <p role="alert" className="text-sm text-destructive">Fulfilment is unavailable. Checkout is paused; no payment has been taken.</p>}
               <label className="text-sm block">
@@ -335,16 +374,9 @@ function CheckoutContent() {
                 <div role="alert" className="border border-destructive/20 bg-destructive/10 p-4 text-sm leading-relaxed text-destructive">
                    <p>{message}</p>
                    <div className="mt-4 flex flex-wrap gap-3">
-                     {deliveryAddressError ? (
-                       <button type="button" onClick={() => formRef.current?.querySelector<HTMLInputElement>('input[name="address"]')?.focus()}
-                         className="border border-destructive/30 px-3 py-2 text-xs font-semibold uppercase tracking-[.14em] text-destructive hover:bg-destructive hover:text-white">
-                         Edit delivery address
-                       </button>
-                     ) : (
                        <button type="submit" className="border border-destructive/30 px-3 py-2 text-xs font-semibold uppercase tracking-[.14em] text-destructive hover:bg-destructive hover:text-white">
                           {copy.retryLabel}
                        </button>
-                     )}
                       <button type="button" onClick={openDrawer} className="px-3 py-2 text-xs font-semibold uppercase tracking-[.14em] text-foreground underline underline-offset-4">
                         {copy.returnToBagLabel.replace(/bag/i, 'Cart')}
                       </button>
@@ -353,13 +385,17 @@ function CheckoutContent() {
               )}
                <button disabled={!accountReady || state === "processing" || !discovery || !readyProviders.length || !fulfillmentReady} className="w-full py-4 text-[13px] uppercase tracking-[.2em] font-bold disabled:opacity-70 bg-foreground text-background transition-colors hover:opacity-90">
                 <LockKeyhole size={16} className="inline mr-2" />
-                  {state === "processing" ? copy.processingLabel : state === "reviewing" ? "Confirm secure quote" : `${copy.paymentLabel} — ${naira(cartTotal)}`}
+                  {state === "processing" ? copy.processingLabel : quote ? "Confirm secure quote"
+                    : fulfillmentType === "delivery" && !deliveryConfirmation ? "Confirm location & review order"
+                     : fulfillmentType === "delivery" ? "Review order & delivery charge"
+                    : `${copy.paymentLabel} — ${naira(cartTotal)}`}
               </button>
                <p className="flex items-center justify-center gap-2 text-xs text-secondary"><LockKeyhole size={14} /> {copy.secureNote}</p>
               <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2 text-xs text-secondary">
                  {copy.legalLinks.map((link) => <Link key={link.href} href={link.href} className="underline underline-offset-4 hover:text-foreground">{link.label}</Link>)}
                  <button type="button" onClick={() => setStylistOpen(true)} className="underline underline-offset-4 hover:text-foreground">{copy.stylistLabel}</button>
               </div>
+              </fieldset>
             </form>
             </>
           )}

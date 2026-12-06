@@ -19,6 +19,9 @@ export type CheckoutRequest = {
     type: "delivery";
     address: string;
     destinationCountry: "NG";
+    destinationVerification?: "customer_confirmed_ng";
+    destinationPoint?: { lat: number; lng: number };
+    destinationConfirmationToken?: string;
     shippingAddress: {
       country: "NG"; region: string; city: string; postalCode: string; addressLines: string[];
       recipientName: string; recipientPhone: string; deliveryInstructions?: string;
@@ -285,8 +288,9 @@ function checkoutPayload(request: Omit<CheckoutRequest, "quoteId"> | CheckoutReq
 }
 const CHECKOUT_OPERATION_KEY = "soso-checkout-operation";
 const PAYMENT_ATTEMPT_KEY = "soso-payment-attempt";
+let privateDeliveryOperation: { signature: string; id: string } | null = null;
 
-function checkoutOperationKey(request: Omit<CheckoutRequest, "quoteId"> | CheckoutRequest): string {
+export function checkoutOperationKey(request: Omit<CheckoutRequest, "quoteId"> | CheckoutRequest): string {
   const signature = JSON.stringify({
     items: request.items.map((item) => [
       item.commerceProductId, item.commerceVariantId, item.quantity,
@@ -300,6 +304,15 @@ function checkoutOperationKey(request: Omit<CheckoutRequest, "quoteId"> | Checko
     paymentMethod: request.paymentMethod,
     quoteId: "quoteId" in request ? request.quoteId : "",
   });
+  // Destination confirmations are private short-lived authority. Keep the
+  // idempotency signature containing them in memory, never browser storage.
+  if (request.fulfillment.type === "delivery" && request.fulfillment.destinationConfirmationToken) {
+    if (privateDeliveryOperation?.signature === signature) return privateDeliveryOperation.id;
+    const id = crypto.randomUUID();
+    privateDeliveryOperation = { signature, id };
+    try { sessionStorage.removeItem(CHECKOUT_OPERATION_KEY); } catch { /* Optional storage. */ }
+    return id;
+  }
   try {
     const previous = JSON.parse(sessionStorage.getItem(CHECKOUT_OPERATION_KEY) ?? "null") as { signature?: string; id?: string } | null;
     if (previous?.signature === signature && typeof previous.id === "string") return previous.id;
@@ -312,6 +325,7 @@ function checkoutOperationKey(request: Omit<CheckoutRequest, "quoteId"> | Checko
 }
 
 export function clearCheckoutOperation(): void {
+  privateDeliveryOperation = null;
   try {
     sessionStorage.removeItem(CHECKOUT_OPERATION_KEY);
     sessionStorage.removeItem(PAYMENT_ATTEMPT_KEY);
