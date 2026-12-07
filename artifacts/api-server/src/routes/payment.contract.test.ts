@@ -295,7 +295,11 @@ test("persisted quote confirms only for its browser and recovers payment with de
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(parallelReads.size, 4, "Quote preflight reads must start together");
   };
-  t.mock.method(client, "listProducts", async () => { await preflightRead("catalogue"); return [structuredClone(catalog)]; });
+  t.mock.method(client, "listProducts", async (selectedIds?: string[]) => {
+    assert.deepEqual(selectedIds, [productId], "Checkout must request its cart's exact product identities");
+    await preflightRead("catalogue");
+    return [structuredClone(catalog)];
+  });
   t.mock.method(client, "listStoreFulfillmentOptions", async () => { await preflightRead("fulfillment"); return ["pickup"]; });
   t.mock.method(client, "listLocations", async () => { await preflightRead("locations"); return [{ id: locationId, type: "shop", name: "SOSO HQ", address: "1 Example Road", city: "Lagos", country: "NG" }]; });
   t.mock.method(client, "listCurrencies", async () => { await preflightRead("currencies"); return [{ code: "NGN", name: "Naira", minorUnitExponent: 2 }]; });

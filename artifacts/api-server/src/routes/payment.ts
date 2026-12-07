@@ -660,7 +660,7 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
     const [availableFulfillment, locations, catalog, storefront, currencyMetadata] = await Promise.all([
       timed("fulfillment", () => client.listStoreFulfillmentOptions()),
       body.fulfillment.type === "pickup" ? timed("locations", () => client.listLocations()) : Promise.resolve([]),
-      !attempt ? timed("catalogue", () => client.listProducts()) : Promise.resolve([]),
+      !attempt ? timed("catalogue", () => client.listProducts(body.items.map(({ productId }) => productId))) : Promise.resolve([]),
       !attempt ? timed("publication", () => readPublishedPlatformContent()) : Promise.resolve(null),
       timed("currencies", () => client.listCurrencies()),
     ]);
@@ -717,7 +717,7 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
     if (!attempt) throw new Error("Checkout quote operation was not persisted.");
     const items: JusticeSureLineItem[] = (attempt.items as CheckoutItem[]).map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity }));
     const deliveryQuote = body.fulfillment.type === "delivery"
-      ? await client.createDomesticDeliveryQuote({
+      ? await timed("delivery_quote", () => client.createDomesticDeliveryQuote({
           items, address: body.fulfillment.address!,
           ...(body.fulfillment.destinationVerification ? {
             destinationCountry: "NG" as const,
@@ -725,7 +725,7 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
             destinationPoint: body.fulfillment.destinationPoint,
             destinationConfirmationToken: body.fulfillment.destinationConfirmationToken,
           } : {}),
-        })
+        }))
       : undefined;
     // Use the Nigerian token contract; the structured form remains local
     // validation input, not the international shipping/package contract.
