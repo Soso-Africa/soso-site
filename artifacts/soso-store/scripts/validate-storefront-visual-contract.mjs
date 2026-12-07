@@ -21,6 +21,7 @@ const origin = `http://127.0.0.1:${port}`;
 const allowedDiffRatio = 0.002;
 const heroComparisonOnly = process.argv.includes("--hero-comparison-only");
 const phoneMenuOnly = process.argv.includes("--phone-menu-only");
+const checkoutOnly = process.argv.includes("--checkout-only");
 
 const platform = JSON.parse(await readFile(resolve(fixtureDir, "platform.json"), "utf8"));
 const privacy = JSON.parse(await readFile(resolve(fixtureDir, "privacy.json"), "utf8"));
@@ -42,7 +43,7 @@ const surfaces = [
   { name: "not-found", path: "/visual-regression-404", ready: "h1" },
   { name: "staff-sign-in", path: "/sign-in", ready: "form" },
   { name: "cart", path: "/shop", ready: '[role="dialog"]', openCart: true },
-];
+].filter((surface) => !checkoutOnly || surface.name === "checkout");
 
 const server = spawn(
   "pnpm",
@@ -365,7 +366,7 @@ try {
     executablePath: await serverlessChromium.executablePath(),
     headless: true,
   });
-  if (!heroComparisonOnly) await assertPhoneMenuRotation({
+  if (!heroComparisonOnly && !checkoutOnly) await assertPhoneMenuRotation({
     browser, origin, platform, outputDir, installDeterministicRoutes, preparePage, surface: surfaces[0],
   });
   for (const [viewportName, viewport] of heroComparisonOnly || phoneMenuOnly ? [] : Object.entries(viewports)) {
@@ -396,7 +397,7 @@ try {
     await context.close();
     // Fresh contexts avoid cached publication responses. These are semantic checks,
     // not new pixel baselines, and all API traffic stays fixture-backed.
-    for (const restricted of [false, true]) {
+    for (const restricted of checkoutOnly ? [] : [false, true]) {
       const fixture = menuFixture(platform, restricted);
       const menuContext = await browser.newContext({
         viewport, colorScheme: "light", reducedMotion: "reduce",
@@ -413,7 +414,7 @@ try {
       }
     }
   }
-  heroComparison = phoneMenuOnly ? { cases: 0, rotations: 0, motionChanges: 0, baselines: 0 } : await assertHeroComparison({
+  heroComparison = phoneMenuOnly || checkoutOnly ? { cases: 0, rotations: 0, motionChanges: 0, baselines: 0 } : await assertHeroComparison({
     browser, origin, platform, fixtureDir, outputDir, installDeterministicRoutes,
     compareScreenshot, baselineDir, contrast, parseRgb,
   });
@@ -427,5 +428,5 @@ try {
 }
 
 process.stdout.write(
-  `${updateBaselines ? "Updated" : "Passed"} ${heroComparisonOnly || phoneMenuOnly ? 0 : surfaces.length * Object.keys(viewports).length} standard visual baselines and ${heroComparison.cases} comparison-hero cases (including ${heroComparison.rotations} same-page rotation cases and ${heroComparison.motionChanges} live motion preference changes; ${heroComparison.baselines} additional baselines).${heroComparisonOnly ? "" : " Passed same-page phone menu rotation."}\n`,
+  `${updateBaselines ? "Updated" : "Passed"} ${heroComparisonOnly || phoneMenuOnly ? 0 : surfaces.length * Object.keys(viewports).length} standard visual baselines and ${heroComparison.cases} comparison-hero cases (including ${heroComparison.rotations} same-page rotation cases and ${heroComparison.motionChanges} live motion preference changes; ${heroComparison.baselines} additional baselines).${heroComparisonOnly || checkoutOnly ? "" : " Passed same-page phone menu rotation."}\n`,
 );

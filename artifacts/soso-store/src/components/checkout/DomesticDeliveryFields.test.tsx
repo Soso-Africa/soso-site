@@ -9,9 +9,10 @@ test("delivery form exposes Nigerian state, city and street fields without offer
   const html = renderToStaticMarkup(<DomesticDeliveryFields />);
   for (const name of ["address", "region", "city"]) assert.match(html, new RegExp(`name="${name}"`));
   assert.match(html, /Federal Capital Territory/);
-  assert.match(html, /International delivery is not available yet/);
-  assert.match(html, /<input[^>]*readOnly=""[^>]*value="Nigeria"/);
-  assert.match(html, /Postal code \(if known\)/);
+  assert.match(html, /Nigeria only/);
+  assert.equal((html.match(/<option value="[^"]+"/g) ?? []).length, 37);
+  assert.doesNotMatch(html, /readOnly=""[^>]*value="Nigeria"/);
+  assert.match(html, /<details(?![^>]*\sopen)[^>]*>[\s\S]*name="addressLine2"[\s\S]*Postal code \(if known\)[\s\S]*name="postalCode"[\s\S]*<\/details>/);
   assert.doesNotMatch(html, /United Kingdom|United States/);
 });
 

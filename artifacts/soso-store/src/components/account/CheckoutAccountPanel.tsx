@@ -101,23 +101,20 @@ export function CheckoutAccountPanel({
     void clearShopperCache(queryClient).then(() => signOut()).catch(() => setSignOutFailed(true));
   };
 
-  if (!isLoaded) return <div className="mt-10 h-[74px] animate-pulse bg-muted/60" role="status" aria-label="Checking your account" />;
+  if (!isLoaded) return <div className="mt-5 h-[42px] animate-pulse bg-muted/60" role="status" aria-label="Checking your account" />;
 
   if (!isSignedIn) {
     return (
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border border-border bg-[#f6f1e7] px-5 py-4" data-testid="panel-checkout-guest">
-        <p className="text-sm leading-relaxed">
-          <span className="font-semibold">Checking out as a guest.</span>{" "}
-          <span className="text-secondary">{auth.isSignedIn
-            ? `Verify ${auth.email ?? "your email"} to use your saved details. You can still check out now.`
-            : "Sign in to use your saved details and keep this order in your account."}</span>
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border pb-3 text-sm" data-testid="panel-checkout-guest">
+        <p className="text-secondary">
+          {auth.isSignedIn ? `Guest checkout. Verify ${auth.email ?? "your email"} to use saved details.` : "Checking out as a guest."}
         </p>
-        <div className="flex gap-4 text-xs font-semibold uppercase tracking-[0.16em]">
+        <div className="flex gap-4 text-xs font-semibold uppercase tracking-[0.14em]">
           {auth.isSignedIn ? (
             <Link href="/account" className="underline underline-offset-4" data-testid="link-checkout-verify">Verify email</Link>
           ) : (<>
           <Link href="/account/sign-in" className="underline underline-offset-4" data-testid="link-checkout-sign-in">Sign in</Link>
-          <Link href="/account/sign-up" className="text-secondary underline underline-offset-4 hover:text-foreground" data-testid="link-checkout-sign-up">Create account</Link>
+          <Link href="/account/sign-up" className="hidden sm:inline text-secondary underline underline-offset-4 hover:text-foreground" data-testid="link-checkout-sign-up">Create account</Link>
           </>)}
         </div>
       </div>
@@ -126,19 +123,17 @@ export function CheckoutAccountPanel({
 
   if (linked) {
     return (
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border border-border px-5 py-4" data-testid="panel-checkout-account">
-        <p className="flex items-center gap-3 text-sm">
-          <UserRound size={18} className="shrink-0 text-[#8a6a22]" />
-          <span>Signed in as <span className="font-semibold">{linked.email}</span>. Saved details fill empty fields; edit anything for this order.</span>
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-3" data-testid="panel-checkout-account">
+        <p className="flex min-w-0 items-center gap-2 text-sm">
+          <UserRound size={16} className="shrink-0 text-[#8a6a22]" />
+          <span className="truncate">Signed in as <span className="font-semibold">{linked.email}</span></span>
         </p>
         {fulfillmentType === "delivery" && linked.address && (
-          <div className="w-full border-l-2 border-[#b8923a] bg-[#f6f1e7] px-4 py-3 text-xs leading-relaxed" data-testid="text-checkout-saved-address">
-            <p className="font-semibold uppercase tracking-[0.16em] text-secondary">Your saved address, for reference</p>
-            <p className="mt-1 whitespace-pre-line text-sm text-foreground">{linked.address}</p>
-            <p className="mt-1 text-secondary">Enter it in the delivery fields below so we can price and route it correctly.</p>
-          </div>
+          <p className="order-last w-full border-l-2 border-[#b8923a] bg-[#f6f1e7] px-3 py-2 text-sm leading-relaxed" data-testid="text-checkout-saved-address">
+            <span className="text-secondary">Saved address: </span><span className="whitespace-pre-line">{linked.address}</span>
+          </p>
         )}
-        <div className="flex gap-4 text-xs font-semibold uppercase tracking-[0.16em]">
+        <div className="flex gap-4 text-xs font-semibold uppercase tracking-[0.14em]">
           <Link href="/account" className="underline underline-offset-4" data-testid="link-checkout-account">My account</Link>
           <button type="button" onClick={switchToGuest} className="text-secondary underline underline-offset-4 hover:text-foreground" data-testid="button-checkout-guest">Sign out</button>
           {signOutFailed && <span role="alert" className="normal-case tracking-normal text-destructive" data-testid="text-checkout-sign-out-error">Sign-out did not complete. Try again.</span>}
@@ -148,13 +143,13 @@ export function CheckoutAccountPanel({
   }
 
   if (profile.isLoading || (!profile.isError && !profile.data)) {
-    return <div className="mt-10 h-[74px] animate-pulse bg-muted/60" role="status" aria-label="Loading your saved details" />;
+    return <div className="mt-5 h-[42px] animate-pulse bg-muted/60" role="status" aria-label="Loading your saved details" />;
   }
 
   const err = apiErrorInfo(profile.error);
   const notLinked = err.status === 404 || (profile.data && !profile.data.linked);
   return (
-    <div role="alert" className="mt-10 border border-[#e7c9a0] bg-[#fbf3e6] px-5 py-4 text-sm" data-testid="panel-checkout-unlinked">
+    <div role="alert" className="mt-5 border border-[#e7c9a0] bg-[#fbf3e6] px-5 py-4 text-sm" data-testid="panel-checkout-unlinked">
       <p>
         {notLinked
           ? "You are signed in, but your account setup is not finished. Finish it to check out signed in, or sign out to check out as a guest."
