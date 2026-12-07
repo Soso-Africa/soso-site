@@ -2,7 +2,7 @@ import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { OwnedShopperAuthProvider } from "@/components/account/OwnedShopperAuthProvider";
 import { CheckoutAccountPanel } from "@/components/account/CheckoutAccountPanel";
-import { ChevronLeft, LockKeyhole, MessageCircle } from "lucide-react";
+import { ChevronDown, ChevronLeft, LockKeyhole, MessageCircle } from "lucide-react";
 import { Seo } from "@/components/Seo";
 import { CurrencyNotice } from "@/components/CurrencySelector";
 import { QuoteReview } from "@/components/checkout/QuoteReview";
@@ -20,6 +20,10 @@ import { StylistEnquiryDialog } from "@/components/StylistEnquiryDialog";
 import { PlatformContentState, usePlatformContent } from "@/data/platformContent";
 
 type CheckoutState = "ready" | "reviewing" | "processing" | "payment-unavailable";
+
+const fieldClass = "mt-1.5 w-full bg-transparent border border-border px-3.5 py-3 text-[15px] outline-none transition-colors focus:border-foreground";
+const providerNames: Record<string, string> = { paystack: "Paystack", flutterwave: "Flutterwave", stripe: "Stripe", paypal: "PayPal", hydrogen: "Hydrogen" };
+const providerLabel = (provider: string) => providerNames[provider] ?? provider;
 
 function moneyFromMinor(minor: string, currency: string, minorUnitExponent = 2) {
   try {
@@ -235,7 +239,7 @@ function CheckoutContent() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-6 lg:px-12 py-12 md:py-18 bg-background text-foreground">
+    <div className="max-w-6xl mx-auto px-6 lg:px-12 py-8 md:py-12 bg-background text-foreground">
       <Seo
         title={copy.seo.title}
         description={copy.seo.description}
@@ -245,15 +249,11 @@ function CheckoutContent() {
       <Link href={copy.backCta.href} className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-secondary hover:text-foreground">
         <ChevronLeft size={15} /> {copy.backCta.label}
       </Link>
-      <div className="grid lg:grid-cols-[1fr_0.8fr] gap-10 lg:gap-16 mt-10">
+      <div className="grid lg:grid-cols-[1fr_0.8fr] gap-8 lg:gap-14 mt-6">
         <section>
           <p className="text-[11px] tracking-[0.3em] uppercase text-secondary">{copy.eyebrow}</p>
-          <h1 className="soso-display font-normal text-4xl md:text-5xl text-foreground mt-3">{copy.title}</h1>
-          <p className="mt-4 text-sm leading-relaxed text-secondary max-w-xl">
-             {copy.intro}
-          </p>
-
-          <CurrencyNotice className="mt-4" />
+          <h1 className="soso-display font-normal text-3xl md:text-4xl text-foreground mt-2">{copy.title}</h1>
+          <CurrencyNotice className="mt-3" />
           {items.length === 0 ? (
             <div className="mt-10 border border-border p-7">
                <p className="soso-display text-2xl">{copy.emptyMessage}</p>
@@ -267,7 +267,7 @@ function CheckoutContent() {
               onReadyChange={setAccountReady}
               onIdentityChange={() => { quoteGeneration.current++; setQuote(null); setState("ready"); }}
             />
-            <form ref={formRef} className="mt-6" onSubmit={startCheckout} onChange={(event) => {
+            <form ref={formRef} className="mt-5" onSubmit={startCheckout} onChange={(event) => {
               invalidateQuote();
               const name = event.target.getAttribute("name") ?? "";
               if (["address", "addressLine2", "city", "region", "postalCode", "fulfillmentType"].includes(name)) {
@@ -281,77 +281,94 @@ function CheckoutContent() {
                 setState("ready");
               }
             }}>
-              <fieldset disabled={state === "processing"} className="min-w-0 space-y-5">
+              <fieldset disabled={state === "processing"} className="min-w-0 space-y-6">
               {items.some((item) => item.size === "Custom") && <CustomSizingFields />}
-              <div className="grid sm:grid-cols-2 gap-5">
-                <label className="text-sm">
+              <fieldset className="min-w-0 space-y-4 text-sm">
+                <legend className="mb-3 font-semibold">Contact</legend>
+                <label className="block">
                   {copy.nameLabel}
-                  <input required name="name" autoComplete="name" onInvalid={handleInvalid} className="mt-2 w-full bg-transparent border border-border px-4 py-3.5 outline-none focus:border-foreground" />
+                  <input required name="name" autoComplete="name" onInvalid={handleInvalid} className={fieldClass} data-testid="input-name" />
                 </label>
-                <label className="text-sm">
-                  {copy.phoneLabel}
-                  <input required name="phone" autoComplete="tel" inputMode="tel" onInvalid={handleInvalid} className="mt-2 w-full bg-transparent border border-border px-4 py-3.5 outline-none focus:border-foreground" />
-                </label>
-              </div>
-              <label className="text-sm block">
-                  {copy.emailLabel}
-                <input required type="email" name="email" autoComplete="email" onInvalid={handleInvalid} className="mt-2 w-full bg-transparent border border-border px-4 py-3.5 outline-none focus:border-foreground" />
-              </label>
-               <fieldset className="space-y-3 text-sm">
-                 <legend>Fulfilment</legend>
-                 <label className="flex items-center gap-2">
-                   <input type="radio" name="fulfillmentType" value="pickup" checked={fulfillmentType === "pickup"}
-                     disabled={!canPickup} onChange={() => { setFulfillmentType("pickup"); invalidateQuote(); }} />
-                   Collect from SOSO
-                 </label>
-                 <label className="flex items-center gap-2">
-                   <input type="radio" name="fulfillmentType" value="delivery" checked={fulfillmentType === "delivery"}
-                     disabled={!canDeliver} onChange={() => { setFulfillmentType("delivery"); invalidateQuote(); }} />
-                   Delivery within Nigeria {canDeliver ? "" : "(not enabled for this store)"}
-                 </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <label className="block">
+                    {copy.phoneLabel}
+                    <input required name="phone" autoComplete="tel" inputMode="tel" onInvalid={handleInvalid} className={fieldClass} data-testid="input-phone" />
+                  </label>
+                  <label className="block">
+                    {copy.emailLabel}
+                    <input required type="email" name="email" autoComplete="email" onInvalid={handleInvalid} className={fieldClass} data-testid="input-email" />
+                  </label>
+                </div>
+              </fieldset>
+               <fieldset className="min-w-0 text-sm">
+                 <legend className="mb-3 font-semibold">How would you like it?</legend>
+                 <div className="grid grid-cols-2 gap-3">
+                   {([
+                     ["pickup", "Collect from SOSO", canPickup, canPickup ? "Choose a SOSO location" : "No location available"],
+                     ["delivery", "Delivery in Nigeria", canDeliver, canDeliver ? "Charge shown before payment" : "Not enabled for this store"],
+                   ] as const).map(([value, label, enabled, hint]) => (
+                     <label key={value} className={`relative flex cursor-pointer flex-col gap-1 border px-4 py-3 transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-2 ${fulfillmentType === value ? "border-foreground bg-[#f6f1e7]" : "border-border hover:border-foreground/50"} ${enabled ? "" : "cursor-not-allowed opacity-50"}`}>
+                       <input type="radio" name="fulfillmentType" value={value} checked={fulfillmentType === value} disabled={!enabled} className="sr-only"
+                         onChange={() => { setFulfillmentType(value); invalidateQuote(); }} data-testid={`radio-fulfillment-${value}`} />
+                       <span className="font-semibold">{label}</span>
+                       <span className="text-xs text-secondary">{hint}</span>
+                     </label>
+                   ))}
+                 </div>
                </fieldset>
                {fulfillmentType === "pickup" && (
                  <label className="text-sm block">
                    Pickup location
                    <select required value={locationId} onChange={(event) => { setLocationId(event.target.value); invalidateQuote(); }} disabled={!canPickup}
-                     className="mt-2 w-full bg-transparent border border-border px-4 py-3.5 outline-none focus:border-foreground">
+                     className={fieldClass} data-testid="select-pickup-location">
                      {!locations.length && <option value="">No pickup location available</option>}
                      {locations.map((location) => <option key={location.id} value={location.id}>{location.name} — {location.address}, {location.city}</option>)}
                    </select>
+                   <span className="mt-1.5 block text-xs text-secondary">We will confirm collection details after payment.</span>
                  </label>
                )}
                {fulfillmentType === "delivery" && (
-                 <fieldset disabled={state === "processing"} className="min-w-0 space-y-6">
+                 <fieldset disabled={state === "processing"} className="min-w-0 space-y-4">
                    <DomesticDeliveryFields help={deliveryLocationHelp} />
                    <DeliveryLocationPicker ref={locationPickerRef} key={deliveryDestination.postalCode}
                      address={deliveryDestination.address} city={deliveryDestination.city} region={deliveryDestination.region}
-                     onChange={locationChanged} disabled={state === "processing"} />
+                     onChange={locationChanged} onNeedHelp={() => setStylistOpen(true)} disabled={state === "processing"}
+                     onContinue={() => formRef.current?.requestSubmit()} />
                  </fieldset>
                )}
                {!canPickup && !canDeliver && <p role="alert" className="text-sm text-destructive">Fulfilment is unavailable. Checkout is paused; no payment has been taken.</p>}
-              <label className="text-sm block">
-                 {copy.notesLabel} <span className="opacity-60">({copy.optionalLabel})</span>
-                <textarea name="deliveryNote" maxLength={650} rows={3} className="mt-2 w-full bg-transparent border border-border px-4 py-3.5 outline-none focus:border-foreground" />
-              </label>
-               <p className="text-xs leading-relaxed text-secondary">
-                 {fulfillmentType === "pickup" ? "We will confirm collection details after payment." : copy.deliveryNote}
-               </p>
-               <div className="grid sm:grid-cols-2 gap-5">
-                 <label className="text-sm">
-                   Currency
-                    <span className="mt-2 block border border-border px-4 py-3.5">NGN — Nigerian naira</span>
-                 </label>
-                 <label className="text-sm">
-                   Payment method
-                   <select value={provider} onChange={(event) => { const next = readyProviders.find((item) => item.provider === event.target.value); setProvider(event.target.value as typeof provider); setMethod(next?.methods[0] ?? ""); setQuote(null); }} className="mt-2 w-full bg-transparent border border-border px-4 py-3.5 outline-none focus:border-foreground" disabled={!readyProviders.length}>
-                     {readyProviders.map((item) => <option key={item.provider} value={item.provider}>{item.provider}</option>)}
-                   </select>
-                   {selectedProvider && selectedProvider.methods.length > 1 && (
-                     <select value={method} onChange={(event) => { setMethod(event.target.value as typeof method); setQuote(null); }} className="mt-2 w-full bg-transparent border border-border px-4 py-3.5 outline-none focus:border-foreground">
+              <details className="group text-sm" data-testid="details-order-note">
+                <summary className="flex cursor-pointer list-none items-center gap-2 text-secondary hover:text-foreground [&::-webkit-details-marker]:hidden">
+                  <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+                  {copy.notesLabel} ({copy.optionalLabel})
+                </summary>
+                <label className="mt-3 block">
+                  <span className="sr-only">{copy.notesLabel}</span>
+                  <textarea name="deliveryNote" maxLength={650} rows={3} className={fieldClass} data-testid="input-delivery-note" />
+                </label>
+              </details>
+               <div className="text-sm border-t border-border pt-5">
+                 {readyProviders.length > 1 ? (
+                   <label className="block">
+                     Payment method
+                     <select value={provider} onChange={(event) => { const next = readyProviders.find((item) => item.provider === event.target.value); setProvider(event.target.value as typeof provider); setMethod(next?.methods[0] ?? ""); setQuote(null); }} className={fieldClass} data-testid="select-payment-provider">
+                       {readyProviders.map((item) => <option key={item.provider} value={item.provider}>{providerLabel(item.provider)}</option>)}
+                     </select>
+                   </label>
+                 ) : (
+                   <p className="flex items-center justify-between gap-3" data-testid="text-payment-provider">
+                     <span className="text-secondary">Pay with</span>
+                     <span className="font-semibold">{readyProviders[0] ? `${providerLabel(readyProviders[0].provider)} · NGN` : "Unavailable"}</span>
+                   </p>
+                 )}
+                 {selectedProvider && selectedProvider.methods.length > 1 && (
+                   <label className="mt-3 block">
+                     <span className="sr-only">Payment option</span>
+                     <select value={method} onChange={(event) => { setMethod(event.target.value as typeof method); setQuote(null); }} className={fieldClass} data-testid="select-payment-method">
                        {selectedProvider.methods.map((item) => <option key={item} value={item}>{item.replaceAll("_", " ")}</option>)}
                      </select>
-                   )}
-                 </label>
+                   </label>
+                 )}
                </div>
                {quote && (
                   <QuoteReview
@@ -383,15 +400,14 @@ function CheckoutContent() {
                    </div>
                 </div>
               )}
-               <button disabled={!accountReady || state === "processing" || !discovery || !readyProviders.length || !fulfillmentReady} className="w-full py-4 text-[13px] uppercase tracking-[.2em] font-bold disabled:opacity-70 bg-foreground text-background transition-colors hover:opacity-90">
+               <button disabled={!accountReady || state === "processing" || !discovery || !readyProviders.length || !fulfillmentReady} data-testid="button-checkout-submit" className="w-full py-4 text-[13px] uppercase tracking-[.2em] font-bold disabled:opacity-70 bg-foreground text-background transition-colors hover:opacity-90">
                 <LockKeyhole size={16} className="inline mr-2" />
-                  {state === "processing" ? copy.processingLabel : quote ? "Confirm secure quote"
-                    : fulfillmentType === "delivery" && !deliveryConfirmation ? "Confirm location & review order"
-                     : fulfillmentType === "delivery" ? "Review order & delivery charge"
-                    : `${copy.paymentLabel} — ${naira(cartTotal)}`}
+                  {state === "processing" ? copy.processingLabel : quote
+                    ? `Pay securely — ${moneyFromMinor(quote.amounts.totalMinor, quote.currency, quote.currencyMinorUnitExponents?.[quote.currency] ?? 2)}`
+                    : "Review order"}
               </button>
-               <p className="flex items-center justify-center gap-2 text-xs text-secondary"><LockKeyhole size={14} /> {copy.secureNote}</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2 text-xs text-secondary">
+               <p className="-mt-3 text-center text-xs text-secondary">{quote ? copy.secureNote : `You will see the full total${fulfillmentType === "delivery" ? ", including delivery," : ""} before paying.`}</p>
+              <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-secondary">
                  {copy.legalLinks.map((link) => <Link key={link.href} href={link.href} className="underline underline-offset-4 hover:text-foreground">{link.label}</Link>)}
                  <button type="button" onClick={() => setStylistOpen(true)} className="underline underline-offset-4 hover:text-foreground">{copy.stylistLabel}</button>
               </div>
@@ -402,7 +418,7 @@ function CheckoutContent() {
         </section>
 
         {items.length > 0 && (
-          <aside className="h-fit border border-border p-6 md:p-8 bg-muted/20">
+          <aside className="h-fit border border-border p-5 md:p-7 bg-muted/20 lg:sticky lg:top-24">
              <h2 className="soso-display text-2xl text-foreground">{copy.bagTitle.replace(/bag/i, "Cart")}</h2>
             <div className="mt-6 space-y-5">
               {items.map((item) => (
