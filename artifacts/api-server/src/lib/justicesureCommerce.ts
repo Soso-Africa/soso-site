@@ -177,7 +177,7 @@ function responseList(value: unknown): unknown[] {
   if (Array.isArray(result)) return result;
   throw new JusticeSureRequestError("JusticeSure returned an invalid Commerce list response.", 502);
 }
-function responsePage(value: unknown): { rows: unknown[]; hasMore: boolean } {
+function responsePage(value: unknown): { rows: unknown[]; hasMore: boolean; total?: number; offset?: number; limit?: number } {
   const envelope = object(value, "Commerce API");
   if (!Array.isArray(envelope.data)) {
     throw new JusticeSureRequestError("JusticeSure returned an invalid Commerce list response.", 502);
@@ -187,7 +187,12 @@ function responsePage(value: unknown): { rows: unknown[]; hasMore: boolean } {
   if (typeof meta.hasMore !== "boolean") {
     throw new JusticeSureRequestError("JusticeSure returned invalid Commerce pagination.", 502);
   }
-  return { rows: envelope.data, hasMore: meta.hasMore };
+  return {
+    rows: envelope.data, hasMore: meta.hasMore,
+    total: Number.isSafeInteger(meta.total) && Number(meta.total) >= 0 ? Number(meta.total) : undefined,
+    offset: Number.isSafeInteger(meta.offset) && Number(meta.offset) >= 0 ? Number(meta.offset) : undefined,
+    limit: Number.isSafeInteger(meta.limit) && Number(meta.limit) > 0 ? Number(meta.limit) : undefined,
+  };
 }
 function parseError(body: unknown): { message: string; code?: string; requestId?: string } {
   const outer = body && typeof body === "object" ? body as Record<string, unknown> : {};
@@ -296,18 +301,61 @@ export class JusticeSureCommerceClient {
     }
     throw new JusticeSureRequestError("JusticeSure did not complete the idempotent request.", 503);
   }
-  async listProducts(): Promise<JusticeSureCatalogProduct[]> {
+  async listProducts(selectedProductIds?: string[]): Promise<JusticeSureCatalogProduct[]> {
+    // Every checkout still reads fresh inventory. Limit concurrent requests to
+    // three, and never traverse later pages once all cart products were found.
+    // Staff callers without a selection continue to receive the whole catalogue.
+    const selected = selectedProductIds
+      ? new Set(selectedProductIds.map((id) => uuid(id, "selected catalog product id")))
+      : undefined;
+    if (selected?.size === 0) return [];
     const products: JusticeSureCatalogProduct[] = [];
-    let offset = 0;
-    for (;;) {
-      const { body } = await this.request(`/products?limit=100&offset=${offset}`);
-      const page = responsePage(body);
-      products.push(...page.rows.map(parseCatalogProduct));
-      if (!page.hasMore) return products;
-      if (page.rows.length === 0 || products.length > 10_000) {
-        throw new JusticeSureRequestError("JusticeSure returned invalid Commerce pagination.", 502);
+    const seen = new Set<string>();
+    const invalid = () => new JusticeSureRequestError("JusticeSure returned invalid Commerce pagination. Retry to read current inventory.", 502);
+    const collect = (rows: unknown[]) => {
+      for (const row of rows) {
+        const product = parseCatalogProduct(row);
+        if (seen.has(product.id)) throw invalid();
+        seen.add(product.id);
+        products.push(product);
       }
-      offset += page.rows.length;
+      if (products.length > 10_000) throw invalid();
+    };
+    const complete = () => selected && [...selected].every((id) => seen.has(id));
+    const result = () => selected ? products.filter((product) => selected.has(product.id)) : products;
+    const readPage = async (offset: number) => {
+      const { body } = await this.request(`/products?limit=100&offset=${offset}`);
+      return responsePage(body);
+    };
+    let offset = 0;
+    let page = await readPage(offset);
+    for (;;) {
+      collect(page.rows);
+      if (!page.hasMore || complete()) return result();
+      if (page.rows.length === 0) throw invalid();
+      if (page.limit === 100 && page.offset === offset && page.rows.length === 100 && page.total !== undefined) {
+        const total = page.total;
+        if (total > 10_000 || total <= offset + page.rows.length) throw invalid();
+        // Only trust explicit, consistent pagination metadata. Older/short-page
+        // runtimes retain the serial offset-by-actual-length compatibility path.
+        const offsets: number[] = [];
+        for (let next = offset + 100; next < total && offsets.length < 3; next += 100) offsets.push(next);
+        const pages = await Promise.all(offsets.map(readPage));
+        for (let index = 0; index < pages.length; index++) {
+          const next = pages[index];
+          const expectedOffset = offsets[index];
+          if (next.offset !== expectedOffset || next.limit !== 100 || next.total !== total
+            || next.rows.length !== Math.min(100, total - expectedOffset)
+            || next.hasMore !== (expectedOffset + next.rows.length < total)) throw invalid();
+        }
+        // Collect all but the final page here; the loop collects that page.
+        for (const next of pages.slice(0, -1)) collect(next.rows);
+        page = pages.at(-1)!;
+        offset = offsets.at(-1)!;
+      } else {
+        offset += page.rows.length;
+        page = await readPage(offset);
+      }
     }
   }
   async listLocations(): Promise<unknown[]> { const { body } = await this.request("/locations"); return responseList(body); }
