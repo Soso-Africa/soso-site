@@ -5,6 +5,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { checkoutShopper } from "../lib/shopperIdentity";
 import { ShopperError } from "../lib/justicesureCustomers";
 import { checkoutInitiationLockDb } from "../lib/checkout-initiation-lock";
+import { checkoutTiming } from "../lib/checkout-timing";
 import { and, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import {
   commerceCheckoutAttemptsTable,
@@ -605,6 +606,7 @@ router.get("/payment/discovery", async (req, res): Promise<void> => {
 });
 
 router.post("/payment/quote", async (req, res): Promise<void> => {
+  const timed = checkoutTiming(req, res, "quote");
   const body = checkoutBody(req.body);
   if (!body || !body.paymentProvider || !body.paymentMethod) {
     res.status(400).json({ error: "Provide live items, fulfilment details, and a ready payment method to create a quote." });
@@ -612,17 +614,21 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
   }
 
   try {
-    Object.assign(body, await checkoutShopper(req, body.customer.email));
-    const requestHash = checkoutRequestHash(body);
     const orderIdempotencyKey = `order_${body.checkoutOperationId}`;
     const paymentIdempotencyKey = `payment_${body.checkoutOperationId}`;
-    let [attempt] = await db.select().from(commerceCheckoutAttemptsTable)
-      .where(or(
-        eq(commerceCheckoutAttemptsTable.orderIdempotencyKey, orderIdempotencyKey),
-        // Recover quotes persisted before the operation lookup key was made
-        // stable. Compare the exact suffix, not a prefix containing user input.
-        sql`${commerceCheckoutAttemptsTable.orderIdempotencyKey} = ${orderIdempotencyKey} || '_' || left(${commerceCheckoutAttemptsTable.quoteId}::text, 8)`,
-      )).limit(1);
+    const [shopper, attempts] = await Promise.all([
+      timed("identity", () => checkoutShopper(req, body.customer.email)),
+      timed("attempt_lookup", async () => db.select().from(commerceCheckoutAttemptsTable)
+        .where(or(
+          eq(commerceCheckoutAttemptsTable.orderIdempotencyKey, orderIdempotencyKey),
+          // Recover quotes persisted before the operation lookup key was made
+          // stable. Compare the exact suffix, not a prefix containing user input.
+          sql`${commerceCheckoutAttemptsTable.orderIdempotencyKey} = ${orderIdempotencyKey} || '_' || left(${commerceCheckoutAttemptsTable.quoteId}::text, 8)`,
+        )).limit(1)),
+    ]);
+    Object.assign(body, shopper);
+    const requestHash = checkoutRequestHash(body);
+    let [attempt] = attempts;
     if (attempt && !hasOwnership(req, attempt.id, attempt.ownershipTokenHash)) {
       res.status(403).json({ error: "Checkout ownership is not valid. Start a new checkout if the browser ownership cookie was lost." });
       return;
@@ -645,13 +651,18 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
       return;
     }
     if (body.paymentProvider !== "paystack" || body.paymentMethod !== "card") {
-      res.status(409).json({ error: "Checkout currently accepts Paystack card payments only.", noPaymentTaken: true });
+      res.status(409).json({ error: "Choose secure Paystack checkout. Available payment options are shown on Paystack.", noPaymentTaken: true });
       return;
     }
     const client = new JusticeSureCommerceClient();
-    const [availableFulfillment, locations] = await Promise.all([
-      client.listStoreFulfillmentOptions(),
-      body.fulfillment.type === "pickup" ? client.listLocations() : Promise.resolve([]),
+    // These are independent, current reads. Do not make the shopper wait for
+    // fulfilment before starting catalogue/publication and currency validation.
+    const [availableFulfillment, locations, catalog, storefront, currencyMetadata] = await Promise.all([
+      timed("fulfillment", () => client.listStoreFulfillmentOptions()),
+      body.fulfillment.type === "pickup" ? timed("locations", () => client.listLocations()) : Promise.resolve([]),
+      !attempt ? timed("catalogue", () => client.listProducts()) : Promise.resolve([]),
+      !attempt ? timed("publication", () => readPublishedPlatformContent()) : Promise.resolve(null),
+      timed("currencies", () => client.listCurrencies()),
     ]);
     const unavailable = fulfillmentUnavailable(body.fulfillment, availableFulfillment, isValidPickupLocation(locations, body.fulfillment.locationId));
     if (unavailable) {
@@ -659,8 +670,6 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
       return;
     }
     if (!attempt) {
-      const catalog = await client.listProducts();
-      const storefront = await readPublishedPlatformContent();
       const resolved = storefront
         ? resolveAuthoritativeCheckoutItems(body.items, catalog, storefront.products)
         : null;
@@ -730,10 +739,10 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
           } : {}),
         }
       : body.fulfillment;
-    const quote = await client.createPriceQuote({
+    const quote = await timed("quote_create", () => client.createPriceQuote({
       items, fulfillment, provider: body.paymentProvider, paymentMethod: body.paymentMethod,
       ...(body.displayCurrency ? { displayCurrency: body.displayCurrency } : {}),
-    });
+    }));
     if (!quote.payment) throw new JusticeSureRequestError("JusticeSure did not return quote payment authority.", 502);
     if (deliveryQuote && quote.amounts.shippingMinor !== String(deliveryQuote.feeKobo)) {
       throw new JusticeSureRequestError("The payable quote does not match the signed domestic delivery fee. Create a new quote.", 409);
@@ -747,8 +756,7 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
     // Creation response deliberately omits line/fulfillment details. Retrieve
     // the immutable quote and bind those authoritative facts before allowing
     // confirmation.
-    const retrieved = await client.getPriceQuote(quote.id);
-    const currencyMetadata = await client.listCurrencies();
+    const retrieved = await timed("quote_verify", () => client.getPriceQuote(quote.id));
     if (retrieved.expiresAt !== quote.expiresAt || retrieved.displayCurrency !== quote.displayCurrency
       || retrieved.currency !== quote.currency || retrieved.chargeCurrency !== quote.chargeCurrency
       || retrieved.settlementCurrency !== quote.settlementCurrency
@@ -796,6 +804,7 @@ router.post("/payment/quote", async (req, res): Promise<void> => {
 });
 
 router.post("/payment/initiate", async (req, res): Promise<void> => {
+  const timed = checkoutTiming(req, res, "initiate");
   const config = justiceSureConfig();
   const body = checkoutBody(req.body);
   if (!body || !body.quoteId || !body.displayCurrency || !body.paymentProvider || !body.paymentMethod) {
@@ -804,7 +813,7 @@ router.post("/payment/initiate", async (req, res): Promise<void> => {
   }
 
   try {
-    Object.assign(body, await checkoutShopper(req, body.customer.email));
+    Object.assign(body, await timed("identity", () => checkoutShopper(req, body.customer.email)));
   } catch (error) {
     errorResponse(res, error);
     return;
@@ -819,7 +828,7 @@ router.post("/payment/initiate", async (req, res): Promise<void> => {
         if (lock.rows[0]?.acquired !== true) return false;
         // Re-read after locking. Keep writes outside this lock-only transaction
         // so provider failures cannot roll back durable recovery information.
-        await initiateOwnedCheckout(req, res, body, config);
+        await initiateOwnedCheckout(req, res, body, config, timed);
         return true;
       });
       if (completed) break;
@@ -838,6 +847,7 @@ async function initiateOwnedCheckout(
   res: Response,
   body: CheckoutBody,
   config: ReturnType<typeof justiceSureConfig>,
+  timed: ReturnType<typeof checkoutTiming>,
 ): Promise<void> {
   const requestHash = checkoutRequestHash(body);
   const [attempt] = await db.select().from(commerceCheckoutAttemptsTable)
@@ -867,7 +877,7 @@ async function initiateOwnedCheckout(
     return;
   }
   if (body.paymentProvider !== "paystack" || body.paymentMethod !== "card") {
-    res.status(409).json({ error: "Checkout currently accepts Paystack card payments only.", noPaymentTaken: true });
+    res.status(409).json({ error: "Choose secure Paystack checkout. Available payment options are shown on Paystack.", noPaymentTaken: true });
     return;
   }
   if (!isJusticeSureCommerceReady(config)) {
@@ -878,9 +888,10 @@ async function initiateOwnedCheckout(
   }
   try {
     const client = new JusticeSureCommerceClient(config);
-    const [availableFulfillment, locations] = await Promise.all([
-      client.listStoreFulfillmentOptions(),
-      body.fulfillment.type === "pickup" ? client.listLocations() : Promise.resolve([]),
+    const [availableFulfillment, locations, currentQuote] = await Promise.all([
+      timed("fulfillment", () => client.listStoreFulfillmentOptions()),
+      body.fulfillment.type === "pickup" ? timed("locations", () => client.listLocations()) : Promise.resolve([]),
+      timed("quote_verify", () => client.getPriceQuote(body.quoteId!)),
     ]);
     const unavailable = fulfillmentUnavailable(body.fulfillment, availableFulfillment, isValidPickupLocation(locations, body.fulfillment.locationId));
     if (unavailable) {
@@ -894,20 +905,15 @@ async function initiateOwnedCheckout(
       throw new JusticeSureRequestError("The persisted quote is missing payment authority.", 502);
     }
     // Re-read the immutable quote before ordering; never recalculate its money locally.
-    const currentQuote = await client.getPriceQuote(body.quoteId!);
     if (!sameImmutableQuote(currentQuote, quoteSnapshot)) {
       throw new JusticeSureRequestError("The immutable quote no longer matches this checkout. Create a new quote.", 409, "QUOTE_EXPIRED_REQUOTE_REQUIRED");
     }
     const order = attempt.justiceSureOrderId
       ? await client.getOrder(attempt.justiceSureOrderId)
-      : (await client.createOrder({
+      : (await timed("order_create", () => client.createOrder({
         body: attempt.orderRequestBody as import("../lib/justicesureCommerce").JusticeSureOrderRequestBody,
         idempotencyKey: attempt.orderIdempotencyKey,
-      })).order;
-    await db
-      .update(commerceCheckoutAttemptsTable)
-      .set({ justiceSureOrderId: order.id, status: attemptStatus(order) })
-      .where(eq(commerceCheckoutAttemptsTable.id, attempt.id));
+      }))).order;
     const storedPaymentSessionRequestBody = attempt.paymentSessionRequestBody as import("../lib/justicesureCommerce").JusticeSurePaymentSessionRequestBody | null;
     const paymentSessionRequestBody = paymentSessionRequestBodyForAttempt(
       storedPaymentSessionRequestBody,
@@ -919,15 +925,16 @@ async function initiateOwnedCheckout(
     if (paymentSessionRequestBody.provider !== quoteSnapshot.payment.provider) {
       throw new JusticeSureRequestError("The persisted payment-session body does not match immutable quote authority.", 409, "QUOTE_EXPIRED_REQUOTE_REQUIRED");
     }
-    if (!storedPaymentSessionRequestBody || paymentSessionRequestBody !== storedPaymentSessionRequestBody) {
-      await db.update(commerceCheckoutAttemptsTable).set({ paymentSessionRequestBody })
-        .where(eq(commerceCheckoutAttemptsTable.id, attempt.id));
-    }
-    const session = await client.createPaymentSession({
+    // One durable write binds the recovered/created order and the exact session
+    // intent BEFORE the external payment side effect. Retries remain idempotent.
+    await db.update(commerceCheckoutAttemptsTable).set({
+      justiceSureOrderId: order.id, status: attemptStatus(order), paymentSessionRequestBody,
+    }).where(eq(commerceCheckoutAttemptsTable.id, attempt.id));
+    const session = await timed("session_create", () => client.createPaymentSession({
       orderId: order.id,
       body: paymentSessionRequestBody,
       idempotencyKey: attempt.paymentIdempotencyKey,
-    });
+    }));
     if (session.provider !== quoteSnapshot.payment.provider && session.provider !== "simulated") {
       throw new JusticeSureRequestError("JusticeSure returned a session that does not match the immutable quote provider.", 502);
     }
@@ -943,7 +950,9 @@ async function initiateOwnedCheckout(
         status: attemptStatus(order),
       })
       .where(eq(commerceCheckoutAttemptsTable.id, attempt.id));
-    await syncLocalOrder(attempt.id, order);
+    // Projection needs the saved provider reference; do not run this before
+    // the session save or local orders lose their payment correlation.
+    await timed("local_order", () => syncLocalOrder(attempt.id, order));
     res.json(InitiateCommerceCheckoutResponse.parse({ attemptId: attempt.id, checkoutUrl: session.checkoutUrl }));
   } catch (error) {
     const safeError = error instanceof JusticeSureRequestError ? error : null;

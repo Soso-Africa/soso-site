@@ -32,7 +32,10 @@ function expiryText(value: string) {
 export function QuoteReview({ formattedTotal, currency, chargeCurrency, expiresAt, paymentProvider, paymentMethod, collectionLabel, deliveryAddress, shippingCost }: QuoteReviewProps) {
   const expiry = expiryText(expiresAt);
   const providerName = paymentProvider ? providerNames[paymentProvider] ?? readableName(paymentProvider) : "";
-  const paymentLabel = [providerName, paymentMethod ? readableName(paymentMethod) : ""].filter(Boolean).join(" · ");
+  // JusticeSure's "card" value selects its Paystack hosted-checkout route.
+  // It does not restrict the payment channels shown on the hosted page.
+  const hostedPaystack = paymentProvider === "paystack";
+  const paymentLabel = [providerName, !hostedPaystack && paymentMethod ? readableName(paymentMethod) : ""].filter(Boolean).join(" · ");
   const rows: Array<[string, string]> = [];
   if (deliveryAddress) rows.push(["Delivery within Nigeria", deliveryAddress]);
   else if (collectionLabel) rows.push(["Collection", collectionLabel]);
@@ -46,6 +49,9 @@ export function QuoteReview({ formattedTotal, currency, chargeCurrency, expiresA
         <span className="text-sm text-secondary">Order total</span>
         <strong data-testid="text-quote-total" className="soso-display min-w-0 break-words text-2xl sm:text-3xl font-normal tabular-nums text-foreground">{formattedTotal}</strong>
       </div>
+      {hostedPaystack && (
+        <p className="mt-2 text-xs leading-relaxed text-secondary">Excludes Paystack’s processing fee, which is added and shown on its payment page.</p>
+      )}
       {rows.length > 0 && (
         <dl className="mt-4 space-y-3 text-sm">
           {rows.map(([label, value]) => (
@@ -60,6 +66,9 @@ export function QuoteReview({ formattedTotal, currency, chargeCurrency, expiresA
         <p className="mt-4 text-xs leading-relaxed text-secondary">Your payment will be taken in {chargeCurrency}. The amount shown is your order total in {currency}.</p>
       )}
       <p className="mt-4 text-xs leading-relaxed text-secondary">Next, complete your payment securely{providerName ? ` with ${providerName}` : " on the payment page"}.</p>
+      {hostedPaystack && (
+        <p className="mt-2 text-xs leading-relaxed text-secondary">Choose card, bank transfer or another available option on Paystack.</p>
+      )}
     </section>
   );
 }

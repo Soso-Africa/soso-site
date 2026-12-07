@@ -6,6 +6,7 @@ import { ChevronDown, ChevronLeft, LockKeyhole, MessageCircle } from "lucide-rea
 import { Seo } from "@/components/Seo";
 import { CurrencyNotice } from "@/components/CurrencySelector";
 import { QuoteReview } from "@/components/checkout/QuoteReview";
+import { CheckoutProgress } from "@/components/checkout/CheckoutProgress";
 import { DomesticDeliveryFields } from "@/components/checkout/DomesticDeliveryFields";
 import { DeliveryLocationPicker, type DeliveryLocationPickerHandle } from "@/components/checkout/DeliveryLocationPicker";
 import type { DeliveryDestinationConfirmation } from "@workspace/api-client-react";
@@ -55,6 +56,19 @@ function CheckoutContent() {
   const quoteGeneration = useRef(0);
   const [discovery, setDiscovery] = useState<CommerceDiscovery | null>(null);
   const [quote, setQuote] = useState<CommerceQuote | null>(null);
+  useEffect(() => {
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      // Back from hosted payment can restore React's in-flight state from
+      // BFCache. Keep the same immutable quote/operation for idempotent retry,
+      // but discard late callbacks and release the disabled form.
+      quoteGeneration.current++;
+      setState(quote ? "reviewing" : "ready");
+      setMessage("");
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, [quote]);
   const [provider, setProvider] = useState<CommerceDiscovery["paymentMethods"]["providers"][number]["provider"] | "">("");
   const [method, setMethod] = useState<CommerceDiscovery["paymentMethods"]["providers"][number]["methods"][number] | "">("");
   const currency = "NGN";
@@ -361,7 +375,7 @@ function CheckoutContent() {
                      <span className="font-semibold">{readyProviders[0] ? `${providerLabel(readyProviders[0].provider)} · NGN` : "Unavailable"}</span>
                    </p>
                  )}
-                 {selectedProvider && selectedProvider.methods.length > 1 && (
+                 {selectedProvider && provider !== "paystack" && selectedProvider.methods.length > 1 && (
                    <label className="mt-3 block">
                      <span className="sr-only">Payment option</span>
                      <select value={method} onChange={(event) => { setMethod(event.target.value as typeof method); setQuote(null); }} className={fieldClass} data-testid="select-payment-method">
@@ -400,12 +414,14 @@ function CheckoutContent() {
                    </div>
                 </div>
               )}
-               <button disabled={!accountReady || state === "processing" || !discovery || !readyProviders.length || !fulfillmentReady} data-testid="button-checkout-submit" className="w-full py-4 text-[13px] uppercase tracking-[.2em] font-bold disabled:opacity-70 bg-foreground text-background transition-colors hover:opacity-90">
+               <button aria-busy={state === "processing"} disabled={!accountReady || state === "processing" || !discovery || !readyProviders.length || !fulfillmentReady} data-testid="button-checkout-submit" className="w-full py-4 text-[13px] uppercase tracking-[.2em] font-bold disabled:opacity-70 bg-foreground text-background transition-colors hover:opacity-90">
                 <LockKeyhole size={16} className="inline mr-2" />
-                  {state === "processing" ? copy.processingLabel : quote
-                    ? `Pay securely — ${moneyFromMinor(quote.amounts.totalMinor, quote.currency, quote.currencyMinorUnitExponents?.[quote.currency] ?? 2)}`
+                  {state === "processing" ? (quote ? "Opening secure payment…" : "Preparing your order…") : quote
+                    ? (provider === "paystack" ? "Continue to Paystack"
+                      : `Pay securely — ${moneyFromMinor(quote.amounts.totalMinor, quote.currency, quote.currencyMinorUnitExponents?.[quote.currency] ?? 2)}`)
                     : "Review order"}
               </button>
+               {state === "processing" && <CheckoutProgress paying={Boolean(quote)} />}
                <p className="-mt-3 text-center text-xs text-secondary">{quote ? copy.secureNote : `You will see the full total${fulfillmentType === "delivery" ? ", including delivery," : ""} before paying.`}</p>
               <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-secondary">
                  {copy.legalLinks.map((link) => <Link key={link.href} href={link.href} className="underline underline-offset-4 hover:text-foreground">{link.label}</Link>)}

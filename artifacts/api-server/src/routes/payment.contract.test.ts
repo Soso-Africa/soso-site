@@ -285,11 +285,23 @@ test("persisted quote confirms only for its browser and recovers payment with de
     return originalFetch(input, init);
   });
   const client = JusticeSureCommerceClient.prototype;
-  t.mock.method(client, "listProducts", async () => [structuredClone(catalog)]);
-  t.mock.method(client, "listStoreFulfillmentOptions", async () => ["pickup"]);
-  t.mock.method(client, "listLocations", async () => [{ id: locationId, type: "shop", name: "SOSO HQ", address: "1 Example Road", city: "Lagos", country: "NG" }]);
-  t.mock.method(client, "listCurrencies", async () => [{ code: "NGN", name: "Naira", minorUnitExponent: 2 }]);
+  const parallelReads = new Set<string>();
+  let firstQuote = true;
+  const preflightRead = async (name: string) => {
+    if (!firstQuote) return;
+    parallelReads.add(name);
+    // Yield once to every independent upstream mock. The former sequential
+    // route fails here, rather than merely appearing faster on a warm machine.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(parallelReads.size, 4, "Quote preflight reads must start together");
+  };
+  t.mock.method(client, "listProducts", async () => { await preflightRead("catalogue"); return [structuredClone(catalog)]; });
+  t.mock.method(client, "listStoreFulfillmentOptions", async () => { await preflightRead("fulfillment"); return ["pickup"]; });
+  t.mock.method(client, "listLocations", async () => { await preflightRead("locations"); return [{ id: locationId, type: "shop", name: "SOSO HQ", address: "1 Example Road", city: "Lagos", country: "NG" }]; });
+  t.mock.method(client, "listCurrencies", async () => { await preflightRead("currencies"); return [{ code: "NGN", name: "Naira", minorUnitExponent: 2 }]; });
   const quoteCreate = t.mock.method(client, "createPriceQuote", async (input: Parameters<typeof client.createPriceQuote>[0]) => {
+    assert.equal(parallelReads.size, 4);
+    firstQuote = false;
     assert.deepEqual(input.items, [{ productId, variantId, quantity: 1 }]);
     assert.deepEqual(input.fulfillment, payload.fulfillment);
     return structuredClone(immutableQuote);
@@ -342,6 +354,8 @@ test("persisted quote confirms only for its browser and recovers payment with de
     });
     const created = await post("quote", payload);
     assert.equal(created.status, 201, JSON.stringify(await created.clone().json()));
+    assert.match(created.headers.get("server-timing") ?? "", /catalogue;dur=\d+/);
+    assert.match(created.headers.get("server-timing") ?? "", /quote_verify;dur=\d+/);
     const snapshot = await jsonObject(created);
     assert.equal(snapshot.id, quoteId);
     const setCookie = created.headers.get("set-cookie")!;
